@@ -531,7 +531,7 @@ function App() {
     <main className={`app-shell theme-${theme}`}>
       <header className="topbar">
         <button className="icon-button nav-toggle" onClick={() => setMobileNav((open) => !open)} aria-label="Toggle navigation">☰</button>
-        <div className="brand"><img className="brand-logo" src="/terminote-logo.png" alt="" /><span>terminote</span></div>
+        <div className="brand"><img className="brand-logo" src={`${import.meta.env.BASE_URL}terminote-logo.png`} alt="" /><span>terminote</span></div>
         <label className="search"><span>⌕</span><input ref={searchInputRef} onFocus={() => setVimMode('insert')} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search notes" /><kbd>Ctrl K</kbd></label>
         <div className="top-actions">
           <button className="text-button icon-only pane-focus-button" data-tooltip={`Focus: ${paneFocus}`} aria-label={`Focus ${paneFocus} pane`} onClick={cyclePaneFocus}>⌖</button><button className={`text-button vim-mode-button ${vimMode}`} data-tooltip={`Vim mode: ${vimMode}`} aria-label={`Switch to ${vimMode === 'normal' ? 'insert' : 'normal'} mode`} onClick={() => setVimMode((mode) => mode === 'normal' ? 'insert' : 'normal')}>{vimMode === 'normal' ? 'N' : 'I'}</button><button className="text-button icon-only workspace-mode-button" data-tooltip={`Workspace: ${workspaceMode}`} aria-label={`Workspace layout: ${workspaceMode}`} onClick={cycleWorkspaceMode}>{workspaceMode === 'horizontal' ? '⇄' : workspaceMode === 'vertical' ? '⇵' : '↔'}</button><button className="text-button icon-only help-button" data-tooltip="Keyboard shortcuts" aria-label="Keyboard shortcuts" onClick={() => setKeybindHelp(true)}>?</button>
