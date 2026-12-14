@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 button, input, textarea, select { font: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; }mark { padding: 0 1px; border-radius: 2px; color: var(--text); background: color-mix(in srgb, var(--amber) 35%, transparent); }
 [data-tooltip] { position: relative; }
 [data-tooltip]::after { content: attr(data-tooltip); position: absolute; z-index: 30; left: 50%; top: calc(100% + 8px); transform: translate(-50%, -3px); padding: 5px 7px; border: 1px solid var(--line-bright); border-radius: 3px; color: var(--text); background: var(--panel); box-shadow: 0 5px 15px #0005; font-size: 9px; font-weight: 400; letter-spacing: 0; line-height: 1.2; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s; }
 [data-tooltip]:hover::after, [data-tooltip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); }
@@ -61,7 +61,7 @@ body.is-touch-dragging, body.is-touch-dragging * { user-select: none !important;
 .sidebar-section > div::before { content: "./"; color: var(--green-dim); }
 .mini-button, .icon-button { border: 0; background: transparent; color: var(--green-dim); }
 .mini-button { font-size: 16px; line-height: 1; }
-.sidebar-foot { margin-top: auto; padding: 15px 10px 0; color: #526253; font-size: 10px; line-height: 1.6; }
+.sidebar-foot { margin-top: auto; padding: 15px 10px 0; color: #526253; font-size: 10px; line-height: 1.6; text-align: center; }
 .sidebar-foot::before { content: "[ok] "; color: var(--green-dim); }.sidebar-foot .copyright { color: var(--muted); }
 
 .note-list { background: var(--panel); border-right: 1px solid var(--line); }
