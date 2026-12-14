@@ -64,10 +64,10 @@ body.is-touch-dragging, body.is-touch-dragging * { user-select: none !important;
 .sidebar-foot { margin-top: auto; padding: 15px 10px 0; color: #526253; font-size: 10px; line-height: 1.6; text-align: center; }
 .sidebar-foot::before { content: none; }.sidebar-foot .copyright { color: var(--muted); }
 
-.note-list { background: var(--panel); border-right: 1px solid var(--line); }
+.note-list { min-height: 0; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .list-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 21px 17px 14px; border-bottom: 1px solid var(--line); }
 .list-heading p { margin: 0 0 4px; color: var(--green); font-size: 13px; font-weight: 700; }.list-heading p::before { content: "./"; color: var(--muted); font-weight: 400; }.list-heading span { color: var(--muted); font-size: 10px; }.list-actions { display: flex; align-items: center; gap: 3px; }.list-actions > button:not(.icon-button) { padding: 5px 7px; border: 1px solid transparent; border-radius: 2px; color: var(--muted); background: transparent; font-size: 9px; }.list-actions > button.active { border-color: var(--line-bright); color: var(--green); background: var(--panel-2); }
-.notes { padding: 7px; }
+.notes { min-height: 0; padding: 7px; }
 .note-card { display: block; width: 100%; padding: 13px 11px; margin-bottom: 3px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: inherit; text-align: left; }
 .note-card:hover, .note-card.selected { border-color: var(--line-bright); background: var(--panel-2); }.note-card.selected { box-shadow: none; }.note-card.hidden-note { opacity: .55; }.kanban-card[aria-hidden="true"] { opacity: .55; }
 .note-card[draggable="true"]:hover { border-color: var(--green-dim); }
