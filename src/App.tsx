@@ -125,6 +125,7 @@ function App() {
   const [folderFilter, setFolderFilter] = useState('All notes')
   const [query, setQuery] = useState('')
   const [contentSearchOpen, setContentSearchOpen] = useState(false)
+  const [contentMatchIndex, setContentMatchIndex] = useState(0)
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved')
   const [contentQuery, setContentQuery] = useState('')
   const [showPreview, setShowPreview] = useState(false)
@@ -204,6 +205,23 @@ function App() {
   }, [confirmation, confirmationAction])
 
   const selected = notes.find((note) => note.id === selectedId)
+  const contentMatches = selected && contentQuery ? [...selected.body.matchAll(new RegExp(contentQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'))] : []
+
+  function jumpToContentMatch(direction = 1) {
+    if (!selected || !contentMatches.length || !bodyInputRef.current) return
+    const nextIndex = (contentMatchIndex + direction + contentMatches.length) % contentMatches.length
+    const start = contentMatches[nextIndex].index ?? 0
+    bodyInputRef.current.setSelectionRange(start, start + contentQuery.length)
+    const line = selected.body.slice(0, start).split('\n').length
+    bodyInputRef.current.scrollTop = Math.max(0, (line - 3) * 13 * 1.8)
+    setContentMatchIndex(nextIndex)
+    setVimMode('normal')
+  }
+
+  useEffect(() => {
+    setContentMatchIndex(0)
+  }, [contentQuery, selectedId])
+
   useEffect(() => {
     if (!contentSearchOpen || !contentQuery || !selected) return
     const index = selected.body.toLocaleLowerCase().indexOf(contentQuery.toLocaleLowerCase())
@@ -607,7 +625,7 @@ function App() {
         <div className="resize-handle list-handle" onPointerDown={(event) => startResize('list', event)} role="separator" aria-label="Resize note list" />
 
         <section className={`editor ${paneFocus === 'editor' ? 'pane-focused' : ''}`} data-pane="editor" tabIndex={-1} onFocus={() => setPaneFocus('editor')}>{selected ? <>
-          <div className="editor-toolbar"><div className="editor-search-wrap">{contentSearchOpen && <><span>⌕</span><input ref={contentSearchRef} value={contentQuery} onChange={(event) => setContentQuery(event.target.value)} placeholder="Find in note" onKeyDown={(event) => { if (event.key === 'Escape') { setContentSearchOpen(false); setContentQuery('') } if (event.key === 'Enter' && bodyInputRef.current) { bodyInputRef.current.focus(); const index = selected.body.toLocaleLowerCase().indexOf(contentQuery.toLocaleLowerCase()); if (index >= 0) bodyInputRef.current.setSelectionRange(index, index + contentQuery.length) } }} /><kbd>Ctrl F</kbd></>}</div><div className="editor-menu-wrap"><button className="editor-find-button" data-tooltip="Find in note" aria-label="Find in note" onClick={() => { setContentSearchOpen(true); window.setTimeout(() => contentSearchRef.current?.focus(), 0) }}>⌕</button><button className="kebab-button" aria-label="Open editor actions" aria-expanded={editorMenuOpen} onClick={() => setEditorMenuOpen((value) => !value)}>⋮</button>{editorMenuOpen && <div className="action-menu"><button onClick={() => { focusPane('editor'); setEditorMenuOpen(false) }}>⌖ Focus editor</button><button onClick={() => { setShowPreview((value) => !value); setEditorMenuOpen(false) }}>{showPreview ? '✎ Edit note' : '◉ Preview note'}</button><button onClick={() => { toggleNoteHidden(selected.id); setEditorMenuOpen(false) }}>{selected.hidden ? '◉ Unhide note' : '◌ Hide note'}</button><button className="danger" onClick={() => { deleteSelected(); setEditorMenuOpen(false) }}>× Delete note</button></div>}</div></div>
+          <div className="editor-toolbar"><div className="editor-search-wrap">{contentSearchOpen && <><span>⌕</span><input ref={contentSearchRef} value={contentQuery} onChange={(event) => setContentQuery(event.target.value)} placeholder="Find in note" onKeyDown={(event) => { if (event.key === 'Escape') { setContentSearchOpen(false); setContentQuery('') } if (event.key === 'Enter') { event.preventDefault(); jumpToContentMatch(event.shiftKey ? -1 : 1) } }} /><span className="match-count">{contentMatches.length ? `${contentMatchIndex + 1}/${contentMatches.length}` : '0/0'}</span><button className="find-nav-button" onClick={() => jumpToContentMatch(-1)} aria-label="Previous match">↑</button><button className="find-nav-button" onClick={() => jumpToContentMatch(1)} aria-label="Next match">↓</button><kbd>Ctrl F</kbd></>}</div><div className="editor-menu-wrap"><button className="editor-find-button" data-tooltip="Find in note" aria-label="Find in note" onClick={() => { setContentSearchOpen(true); window.setTimeout(() => contentSearchRef.current?.focus(), 0) }}>⌕</button><button className="kebab-button" aria-label="Open editor actions" aria-expanded={editorMenuOpen} onClick={() => setEditorMenuOpen((value) => !value)}>⋮</button>{editorMenuOpen && <div className="action-menu"><button onClick={() => { focusPane('editor'); setEditorMenuOpen(false) }}>⌖ Focus editor</button><button onClick={() => { setShowPreview((value) => !value); setEditorMenuOpen(false) }}>{showPreview ? '✎ Edit note' : '◉ Preview note'}</button><button onClick={() => { toggleNoteHidden(selected.id); setEditorMenuOpen(false) }}>{selected.hidden ? '◉ Unhide note' : '◌ Hide note'}</button><button className="danger" onClick={() => { deleteSelected(); setEditorMenuOpen(false) }}>× Delete note</button></div>}</div></div>
           <input className="title-input" onFocus={() => setVimMode('insert')} value={selected.title} onChange={(event) => updateSelected({ title: event.target.value })} placeholder="Untitled note" />
           <div className="tag-row"><span>Tags</span><input value={selected.tags.join(', ')} onChange={(event) => updateSelected({ tags: event.target.value.split(',').map((tag) => tag.trim()).filter(Boolean) })} placeholder="work, idea" /><select value={selected.status} onChange={(event) => updateSelected({ status: event.target.value as NoteStatus })}><option value="active">Active</option><option value="in-progress">In-progress</option><option value="done">Done</option><option value="archived">Archived</option></select></div>
           {showPreview ? <article className="markdown-preview">{renderMarkdown(selected.body)}</article> : <div className="body-editor-wrap">{contentQuery && <div className="body-highlight" aria-hidden="true">{highlightMatches(selected.body || 'Write in Markdown…', contentQuery)}</div>}<textarea ref={bodyInputRef} className={`body-input ${contentQuery ? 'search-overlay-input' : ''}`} onFocus={() => setVimMode('insert')} value={selected.body} onChange={(event) => updateSelected({ body: event.target.value })} placeholder="Write in Markdown…" spellCheck /></div>}
