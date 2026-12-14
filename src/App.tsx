@@ -124,6 +124,8 @@ function App() {
   const [selectedId, setSelectedId] = useState<string>(() => loadNotes()[0]?.id ?? '')
   const [folderFilter, setFolderFilter] = useState('All notes')
   const [query, setQuery] = useState('')
+  const [contentSearchOpen, setContentSearchOpen] = useState(false)
+  const [contentQuery, setContentQuery] = useState('')
   const [showPreview, setShowPreview] = useState(false)
   const [mobileNav, setMobileNav] = useState(false)
   const [theme, setTheme] = useState<Theme>(loadTheme)
@@ -151,6 +153,8 @@ function App() {
   const [keybindHelp, setKeybindHelp] = useState(false)
   const [vimMode, setVimMode] = useState<'normal' | 'insert'>('normal')
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const contentSearchRef = useRef<HTMLInputElement>(null)
+  const bodyInputRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(notes)), [notes])
   useEffect(() => localStorage.setItem(FOLDER_KEY, JSON.stringify(folders)), [folders])
@@ -192,6 +196,13 @@ function App() {
   }, [confirmation, confirmationAction])
 
   const selected = notes.find((note) => note.id === selectedId)
+  useEffect(() => {
+    if (!contentSearchOpen || !contentQuery || !selected) return
+    const index = selected.body.toLocaleLowerCase().indexOf(contentQuery.toLocaleLowerCase())
+    if (index < 0 || !bodyInputRef.current) return
+    bodyInputRef.current.focus()
+    bodyInputRef.current.setSelectionRange(index, index + contentQuery.length)
+  }, [contentSearchOpen, contentQuery, selected])
   const filteredNotes = useMemo(() => {
     const needle = query.toLowerCase().trim()
     return [...notes]
@@ -202,6 +213,13 @@ function App() {
   }, [notes, folderFilter, query, showHidden])
   useEffect(() => {
     function handleGlobalKey(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        event.stopPropagation()
+        setContentSearchOpen(true)
+        window.setTimeout(() => contentSearchRef.current?.focus(), 0)
+        return
+      }
       if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'k' || event.code === 'KeyK')) {
         event.preventDefault()
         event.stopPropagation()
@@ -582,10 +600,10 @@ function App() {
         <div className="resize-handle list-handle" onPointerDown={(event) => startResize('list', event)} role="separator" aria-label="Resize note list" />
 
         <section className={`editor ${paneFocus === 'editor' ? 'pane-focused' : ''}`} data-pane="editor" tabIndex={-1} onFocus={() => setPaneFocus('editor')}>{selected ? <>
-          <div className="editor-toolbar"><div className="editor-menu-wrap"><button className="kebab-button" aria-label="Open editor actions" aria-expanded={editorMenuOpen} onClick={() => setEditorMenuOpen((value) => !value)}>⋮</button>{editorMenuOpen && <div className="action-menu"><button onClick={() => { focusPane('editor'); setEditorMenuOpen(false) }}>⌖ Focus editor</button><button onClick={() => { setShowPreview((value) => !value); setEditorMenuOpen(false) }}>{showPreview ? '✎ Edit note' : '◉ Preview note'}</button><button onClick={() => { toggleNoteHidden(selected.id); setEditorMenuOpen(false) }}>{selected.hidden ? '◉ Unhide note' : '◌ Hide note'}</button><button className="danger" onClick={() => { deleteSelected(); setEditorMenuOpen(false) }}>× Delete note</button></div>}</div></div>
+          <div className="editor-toolbar"><div className="editor-search-wrap">{contentSearchOpen && <><span>⌕</span><input ref={contentSearchRef} value={contentQuery} onChange={(event) => setContentQuery(event.target.value)} placeholder="Find in note" onKeyDown={(event) => { if (event.key === 'Escape') { setContentSearchOpen(false); setContentQuery('') } }} /><kbd>Ctrl F</kbd></>}</div><div className="editor-menu-wrap"><button className="editor-find-button" data-tooltip="Find in note" aria-label="Find in note" onClick={() => { setContentSearchOpen(true); window.setTimeout(() => contentSearchRef.current?.focus(), 0) }}>⌕</button><button className="kebab-button" aria-label="Open editor actions" aria-expanded={editorMenuOpen} onClick={() => setEditorMenuOpen((value) => !value)}>⋮</button>{editorMenuOpen && <div className="action-menu"><button onClick={() => { focusPane('editor'); setEditorMenuOpen(false) }}>⌖ Focus editor</button><button onClick={() => { setShowPreview((value) => !value); setEditorMenuOpen(false) }}>{showPreview ? '✎ Edit note' : '◉ Preview note'}</button><button onClick={() => { toggleNoteHidden(selected.id); setEditorMenuOpen(false) }}>{selected.hidden ? '◉ Unhide note' : '◌ Hide note'}</button><button className="danger" onClick={() => { deleteSelected(); setEditorMenuOpen(false) }}>× Delete note</button></div>}</div></div>
           <input className="title-input" onFocus={() => setVimMode('insert')} value={selected.title} onChange={(event) => updateSelected({ title: event.target.value })} placeholder="Untitled note" />
           <div className="tag-row"><span>Tags</span><input value={selected.tags.join(', ')} onChange={(event) => updateSelected({ tags: event.target.value.split(',').map((tag) => tag.trim()).filter(Boolean) })} placeholder="work, idea" /><select value={selected.status} onChange={(event) => updateSelected({ status: event.target.value as NoteStatus })}><option value="active">Active</option><option value="in-progress">In-progress</option><option value="done">Done</option><option value="archived">Archived</option></select></div>
-          {showPreview ? <article className="markdown-preview">{renderMarkdown(selected.body)}</article> : <textarea className="body-input" onFocus={() => setVimMode('insert')} value={selected.body} onChange={(event) => updateSelected({ body: event.target.value })} placeholder="Write in Markdown…" spellCheck />}
+          {showPreview ? <article className="markdown-preview">{renderMarkdown(selected.body)}</article> : <textarea ref={bodyInputRef} className="body-input" onFocus={() => setVimMode('insert')} value={selected.body} onChange={(event) => updateSelected({ body: event.target.value })} placeholder="Write in Markdown…" spellCheck />}
           <footer className="editor-footer">Saved locally · {formatDate(selected.updatedAt)}</footer>
         </> : <div className="empty-editor"><h1>Nothing open</h1><p>Create note to start writing.</p><button className="primary-button" onClick={() => createNote()}>New note</button></div>}</section>
       </div>
