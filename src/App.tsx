@@ -193,6 +193,14 @@ function App() {
   }, [notes, folderFilter, query, showHidden])
   useEffect(() => {
     function handleGlobalKey(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'k' || event.code === 'KeyK')) {
+        event.preventDefault()
+        event.stopPropagation()
+        setVimMode('insert')
+        searchInputRef.current?.focus()
+        searchInputRef.current?.select()
+        return
+      }
       const target = event.target as HTMLElement
       const codeKeys: Record<string, string> = { KeyH: 'h', KeyJ: 'j', KeyK: 'k', KeyL: 'l', KeyN: 'n', KeyP: 'p', KeyD: 'd', KeyE: 'e', KeyI: 'i' }
       const key = codeKeys[event.code] || (event.key.length === 1 ? event.key.toLowerCase() : event.key)
