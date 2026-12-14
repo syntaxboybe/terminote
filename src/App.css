@@ -62,7 +62,7 @@ body.is-touch-dragging, body.is-touch-dragging * { user-select: none !important;
 .mini-button, .icon-button { border: 0; background: transparent; color: var(--green-dim); }
 .mini-button { font-size: 16px; line-height: 1; }
 .sidebar-foot { margin-top: auto; padding: 15px 10px 0; color: #526253; font-size: 10px; line-height: 1.6; }
-.sidebar-foot::before { content: "[ok] "; color: var(--green-dim); }
+.sidebar-foot::before { content: "[ok] "; color: var(--green-dim); }.sidebar-foot .copyright { color: var(--muted); }
 
 .note-list { background: var(--panel); border-right: 1px solid var(--line); }
 .list-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 21px 17px 14px; border-bottom: 1px solid var(--line); }
