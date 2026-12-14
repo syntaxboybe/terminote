@@ -125,6 +125,7 @@ function App() {
   const [folderFilter, setFolderFilter] = useState('All notes')
   const [query, setQuery] = useState('')
   const [contentSearchOpen, setContentSearchOpen] = useState(false)
+  const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved')
   const [contentQuery, setContentQuery] = useState('')
   const [showPreview, setShowPreview] = useState(false)
   const [mobileNav, setMobileNav] = useState(false)
@@ -156,7 +157,14 @@ function App() {
   const contentSearchRef = useRef<HTMLInputElement>(null)
   const bodyInputRef = useRef<HTMLTextAreaElement>(null)
 
-  useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(notes)), [notes])
+  useEffect(() => {
+    setSaveState('saving')
+    const saveTimer = window.setTimeout(() => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(notes))
+      setSaveState('saved')
+    }, 300)
+    return () => window.clearTimeout(saveTimer)
+  }, [notes])
   useEffect(() => localStorage.setItem(FOLDER_KEY, JSON.stringify(folders)), [folders])
   useEffect(() => localStorage.setItem(THEME_KEY, theme), [theme])
   useEffect(() => localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)), [layout])
@@ -200,7 +208,6 @@ function App() {
     if (!contentSearchOpen || !contentQuery || !selected) return
     const index = selected.body.toLocaleLowerCase().indexOf(contentQuery.toLocaleLowerCase())
     if (index < 0 || !bodyInputRef.current) return
-    bodyInputRef.current.focus()
     bodyInputRef.current.setSelectionRange(index, index + contentQuery.length)
   }, [contentSearchOpen, contentQuery, selected])
   const filteredNotes = useMemo(() => {
@@ -600,11 +607,11 @@ function App() {
         <div className="resize-handle list-handle" onPointerDown={(event) => startResize('list', event)} role="separator" aria-label="Resize note list" />
 
         <section className={`editor ${paneFocus === 'editor' ? 'pane-focused' : ''}`} data-pane="editor" tabIndex={-1} onFocus={() => setPaneFocus('editor')}>{selected ? <>
-          <div className="editor-toolbar"><div className="editor-search-wrap">{contentSearchOpen && <><span>⌕</span><input ref={contentSearchRef} value={contentQuery} onChange={(event) => setContentQuery(event.target.value)} placeholder="Find in note" onKeyDown={(event) => { if (event.key === 'Escape') { setContentSearchOpen(false); setContentQuery('') } }} /><kbd>Ctrl F</kbd></>}</div><div className="editor-menu-wrap"><button className="editor-find-button" data-tooltip="Find in note" aria-label="Find in note" onClick={() => { setContentSearchOpen(true); window.setTimeout(() => contentSearchRef.current?.focus(), 0) }}>⌕</button><button className="kebab-button" aria-label="Open editor actions" aria-expanded={editorMenuOpen} onClick={() => setEditorMenuOpen((value) => !value)}>⋮</button>{editorMenuOpen && <div className="action-menu"><button onClick={() => { focusPane('editor'); setEditorMenuOpen(false) }}>⌖ Focus editor</button><button onClick={() => { setShowPreview((value) => !value); setEditorMenuOpen(false) }}>{showPreview ? '✎ Edit note' : '◉ Preview note'}</button><button onClick={() => { toggleNoteHidden(selected.id); setEditorMenuOpen(false) }}>{selected.hidden ? '◉ Unhide note' : '◌ Hide note'}</button><button className="danger" onClick={() => { deleteSelected(); setEditorMenuOpen(false) }}>× Delete note</button></div>}</div></div>
+          <div className="editor-toolbar"><div className="editor-search-wrap">{contentSearchOpen && <><span>⌕</span><input ref={contentSearchRef} value={contentQuery} onChange={(event) => setContentQuery(event.target.value)} placeholder="Find in note" onKeyDown={(event) => { if (event.key === 'Escape') { setContentSearchOpen(false); setContentQuery('') } if (event.key === 'Enter' && bodyInputRef.current) { bodyInputRef.current.focus(); const index = selected.body.toLocaleLowerCase().indexOf(contentQuery.toLocaleLowerCase()); if (index >= 0) bodyInputRef.current.setSelectionRange(index, index + contentQuery.length) } }} /><kbd>Ctrl F</kbd></>}</div><div className="editor-menu-wrap"><button className="editor-find-button" data-tooltip="Find in note" aria-label="Find in note" onClick={() => { setContentSearchOpen(true); window.setTimeout(() => contentSearchRef.current?.focus(), 0) }}>⌕</button><button className="kebab-button" aria-label="Open editor actions" aria-expanded={editorMenuOpen} onClick={() => setEditorMenuOpen((value) => !value)}>⋮</button>{editorMenuOpen && <div className="action-menu"><button onClick={() => { focusPane('editor'); setEditorMenuOpen(false) }}>⌖ Focus editor</button><button onClick={() => { setShowPreview((value) => !value); setEditorMenuOpen(false) }}>{showPreview ? '✎ Edit note' : '◉ Preview note'}</button><button onClick={() => { toggleNoteHidden(selected.id); setEditorMenuOpen(false) }}>{selected.hidden ? '◉ Unhide note' : '◌ Hide note'}</button><button className="danger" onClick={() => { deleteSelected(); setEditorMenuOpen(false) }}>× Delete note</button></div>}</div></div>
           <input className="title-input" onFocus={() => setVimMode('insert')} value={selected.title} onChange={(event) => updateSelected({ title: event.target.value })} placeholder="Untitled note" />
           <div className="tag-row"><span>Tags</span><input value={selected.tags.join(', ')} onChange={(event) => updateSelected({ tags: event.target.value.split(',').map((tag) => tag.trim()).filter(Boolean) })} placeholder="work, idea" /><select value={selected.status} onChange={(event) => updateSelected({ status: event.target.value as NoteStatus })}><option value="active">Active</option><option value="in-progress">In-progress</option><option value="done">Done</option><option value="archived">Archived</option></select></div>
           {showPreview ? <article className="markdown-preview">{renderMarkdown(selected.body)}</article> : <textarea ref={bodyInputRef} className="body-input" onFocus={() => setVimMode('insert')} value={selected.body} onChange={(event) => updateSelected({ body: event.target.value })} placeholder="Write in Markdown…" spellCheck />}
-          <footer className="editor-footer">Saved locally · {formatDate(selected.updatedAt)}</footer>
+          <footer className="editor-footer"><span className={saveState === 'saving' ? 'save-status saving' : 'save-status'}>{saveState === 'saving' ? 'Saving…' : 'Autosaved'}</span> · {formatDate(selected.updatedAt)}</footer>
         </> : <div className="empty-editor"><h1>Nothing open</h1><p>Create note to start writing.</p><button className="primary-button" onClick={() => createNote()}>New note</button></div>}</section>
       </div>
       {confirmation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmation(null) }}><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-icon">!</div><div className="modal-copy"><p className="modal-eyebrow">confirmation required</p><h2 id="confirm-title">{confirmation.title}</h2><p>{confirmation.message}</p></div><div className="modal-actions"><button className={`modal-cancel ${confirmationAction === 'cancel' ? 'keyboard-selected' : ''}`} onClick={() => setConfirmation(null)}>Cancel</button><button className={`modal-confirm ${confirmationAction === 'confirm' ? 'keyboard-selected' : ''}`} onClick={() => { confirmation.onConfirm(); setConfirmation(null) }}>{confirmation.confirmLabel}</button></div></section></div>}
