@@ -55,6 +55,16 @@ describe('modal accessibility', () => {
     expect(separator.getAttribute('aria-valuenow')).toBe('235')
   })
 
+  it('opens the changelog page and displays the alpha version', () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open changelog' }))
+    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-alpha.1' })).toBeTruthy()
+    expect(screen.getByText('First public alpha of Terminote: a local-first Markdown notes workspace.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to notes' }))
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
+  })
+
   it('renders nested folder connector guides at each depth', () => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
     localStorage.setItem('terminote.folders.v1', JSON.stringify(['Inbox', 'Projects', 'Projects/Research', 'Projects/Research/Deep', 'Projects/Research/Next', 'Projects/Other', 'Other']))

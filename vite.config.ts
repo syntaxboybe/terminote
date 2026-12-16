@@ -7,6 +7,7 @@ import { createServiceWorker } from './src/pwa.js'
 
 // https://vite.dev/config/
 const base = process.env.GITHUB_ACTIONS ? '/terminote/' : '/'
+const appVersion = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version as string
 
 function pwaPlugin(): Plugin {
   return {
@@ -31,4 +32,5 @@ function pwaPlugin(): Plugin {
 export default defineConfig({
   plugins: [react(), pwaPlugin()],
   base,
+  define: { __APP_VERSION__: JSON.stringify(appVersion) },
 })

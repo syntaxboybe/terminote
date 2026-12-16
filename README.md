@@ -1,5 +1,7 @@
 # Terminote
 
+**Current alpha:** `0.1.0-alpha.1` · [Changelog](CHANGELOG.md)
+
 ## Install and offline use
 
 Terminote can be installed as a standalone web app on browsers that support PWA installation. After the first successful online load and service-worker installation, the app shell is cached for offline startup. Updates wait for existing tabs to close; the app does not force a reload, so pending edits are not interrupted. Offline availability depends on a successful first install and browser storage policy.

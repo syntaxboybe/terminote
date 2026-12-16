@@ -51,6 +51,19 @@ test('installed shell reloads offline after first successful load', async ({ bro
   await context.close()
 })
 
+test('changelog page shows the alpha version and returns to notes', async ({ browser, baseURL }) => {
+  const context = await browser.newContext()
+  await seed(context)
+  const page = await context.newPage()
+  await page.goto(baseURL!)
+  await page.getByRole('button', { name: 'Open changelog' }).click()
+  await expect(page.getByRole('heading', { name: 'Terminote v0.1.0-alpha.1' })).toBeVisible()
+  await expect(page.getByText('First public alpha of Terminote: a local-first Markdown notes workspace.')).toBeVisible()
+  await page.getByRole('button', { name: 'Back to notes' }).click()
+  await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('Base note')
+  await context.close()
+})
+
 test('backup actions are collected in the top-bar kebab menu', async ({ browser, baseURL }) => {
   const context = await browser.newContext()
   await seed(context)
