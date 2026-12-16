@@ -1,0 +1,106 @@
+import { expect, test } from '@playwright/test'
+
+const seedNotes = [{
+  id: 'base-note', title: 'Base note', body: 'Original', folder: 'Inbox', tags: [], status: 'active', createdAt: 1, updatedAt: 1,
+}]
+
+async function seed(context: import('@playwright/test').BrowserContext) {
+  await context.addInitScript((notes) => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify(notes))
+  }, seedNotes)
+}
+
+test('separate tabs keep additions and edits to different notes', async ({ browser, baseURL }) => {
+  const context = await browser.newContext()
+  await seed(context)
+  const first = await context.newPage()
+  await first.goto(baseURL!)
+  await expect(first.getByRole('textbox', { name: 'Note title' })).toHaveValue('Base note')
+  const second = await context.newPage()
+  await second.goto(baseURL!)
+  await expect(second.getByRole('textbox', { name: 'Note title' })).toHaveValue('Base note')
+
+  await first.locator('.top-actions [aria-label="New note"]').click()
+  await first.getByRole('textbox', { name: 'Note title' }).fill('Added in tab one')
+  await expect.poll(() => first.evaluate(() => JSON.parse(localStorage.getItem('terminote.notes.v1') || '[]').length)).toBe(2)
+
+  await second.locator('[data-note-id="base-note"]').click()
+  await second.getByRole('textbox', { name: 'Note title' }).fill('Edited in tab two')
+  await expect.poll(() => second.evaluate(() => {
+    const notes = JSON.parse(localStorage.getItem('terminote.notes.v1') || '[]')
+    return notes.some((note: { title: string }) => note.title === 'Added in tab one') && notes.some((note: { title: string }) => note.title === 'Edited in tab two')
+  })).toBe(true)
+  await context.close()
+})
+
+test('installed shell reloads offline after first successful load', async ({ browser, baseURL }) => {
+  const context = await browser.newContext()
+  await seed(context)
+  const page = await context.newPage()
+  await page.goto(baseURL!)
+  await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('Base note')
+  const manifest = await page.evaluate(async () => fetch(new URL('manifest.webmanifest', location.href)).then((response) => response.json()))
+  expect(manifest.display).toBe('standalone')
+  expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual(['192x192', '512x512'])
+  await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  await page.reload()
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('Base note')
+  await context.close()
+})
+
+test('backup actions are collected in the top-bar kebab menu', async ({ browser, baseURL }) => {
+  const context = await browser.newContext()
+  await seed(context)
+  const page = await context.newPage()
+  await page.goto(baseURL!)
+  await page.getByRole('button', { name: 'Import and export' }).click()
+  const menu = page.getByRole('menu', { name: 'Import and export' })
+  await expect(menu.getByRole('menuitem')).toHaveCount(4)
+  await expect(menu.getByRole('separator')).toHaveCount(1)
+  await expect(menu.getByRole('menuitem', { name: 'Export Markdown ZIP' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Import Markdown files' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Export JSON backup' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Import JSON backup' })).toBeVisible()
+  await context.close()
+})
+
+test('folder connector reaches icon and accordion follows folder name', async ({ browser, baseURL }) => {
+  const context = await browser.newContext()
+  await context.addInitScript(() => {
+    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Root', 'Root/Parent', 'Root/Parent/Leaf', 'Root/Sibling']))
+  })
+  const page = await context.newPage()
+  await page.goto(baseURL!)
+  const leaf = page.locator('button[data-folder-name="Root/Parent/Leaf"]')
+  const geometry = await leaf.evaluate((button) => {
+    const gutter = button.querySelector('.folder-tree-gutter')!.getBoundingClientRect()
+    const disclosure = button.querySelector('.tree-chevron')!.getBoundingClientRect()
+    const icon = button.querySelector('.folder-icon')!.getBoundingClientRect()
+    const label = button.querySelector('.folder-label')!.getBoundingClientRect()
+    const segments = button.querySelectorAll('.folder-tree-segment')
+    const elbow = segments[segments.length - 1]
+    return { gutterRight: gutter.right, iconLeft: icon.left, elbowEnd: elbow.getBoundingClientRect().left + 18, labelRight: label.right, disclosureLeft: disclosure.left, segments: segments.length }
+  })
+  expect(Math.abs(geometry.gutterRight - geometry.iconLeft)).toBeLessThan(1)
+  expect(geometry.segments).toBe(2)
+  expect(Math.abs(geometry.elbowEnd - geometry.iconLeft)).toBeLessThan(1)
+  expect(geometry.labelRight).toBeLessThanOrEqual(geometry.disclosureLeft)
+  const rootStem = await page.locator('.folder-row').filter({ has: page.locator('button[data-folder-name="Root"]') }).locator('.folder-tree-parent-stem').boundingBox()
+  const parentBranch = await page.locator('button[data-folder-name="Root/Parent"] .folder-tree-segment').last().boundingBox()
+  const parentStem = await page.locator('.folder-row').filter({ has: page.locator('button[data-folder-name="Root/Parent"]') }).locator('.folder-tree-parent-stem').boundingBox()
+  const leafBranch = await leaf.locator('.folder-tree-segment').last().boundingBox()
+  expect(Math.abs((rootStem!.x + 1) - (parentBranch!.x + 7))).toBeLessThan(1)
+  expect(Math.abs((parentStem!.x + 1) - (leafBranch!.x + 7))).toBeLessThan(1)
+  const parent = page.locator('button[data-folder-name="Root/Parent"]')
+  await expect(parent).toHaveAttribute('aria-expanded', 'true')
+  await parent.click({ position: { x: 5, y: 17 } })
+  await expect(parent).toHaveAttribute('aria-expanded', 'false')
+  await expect(leaf).toHaveCount(0)
+  await parent.click({ position: { x: 5, y: 17 } })
+  await expect(parent).toHaveAttribute('aria-expanded', 'true')
+  await expect(leaf).toBeVisible()
+  await context.close()
+})

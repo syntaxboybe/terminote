@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import { deleteFolderTree, hasFollowingFolderSibling, renameFolderTree } from './folders'
+import type { Note } from './backup'
+
+const note = (id: string, folder: string): Note => ({ id, title: id, body: '', folder, tags: [], status: 'active', createdAt: 1, updatedAt: 1 })
+
+describe('folder tree operations', () => {
+  it('determines continuation from siblings at same nesting level', () => {
+    const folders = ['A', 'A/B', 'A/B/C', 'A/B/D', 'A/E', 'Z']
+    expect(hasFollowingFolderSibling(folders, 'A/B')).toBe(true)
+    expect(hasFollowingFolderSibling(folders, 'A/B/C')).toBe(true)
+    expect(hasFollowingFolderSibling(folders, 'A/B/D')).toBe(false)
+    expect(hasFollowingFolderSibling(folders, 'A/E')).toBe(false)
+  })
+  it('renames parent and descendants, including note paths', () => {
+    const result = renameFolderTree(['Projects', 'Projects/Research', 'Projects/Research/Notes', 'Inbox'], [note('n', 'Projects/Research/Notes')], 'Projects', 'Work')
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.folders).toEqual(['Inbox', 'Work', 'Work/Research', 'Work/Research/Notes'])
+      expect(result.notes[0].folder).toBe('Work/Research/Notes')
+      // Result is the persisted folder/note state consumed on next application load.
+      expect(JSON.parse(JSON.stringify(result.folders))).toContain('Work/Research')
+    }
+  })
+
+  it('detects collisions anywhere in destination subtree without mutating inputs', () => {
+    const folders = ['Projects', 'Projects/Research', 'Work', 'Work/Research']
+    const original = [...folders]
+    const result = renameFolderTree(folders, [note('n', 'Projects/Research')], 'Projects', 'Work')
+    expect(result).toMatchObject({ ok: false, collisions: ['Work', 'Work/Research'] })
+    expect(folders).toEqual(original)
+  })
+
+  it('deletes full subtree and moves every descendant note to Inbox', () => {
+    const result = deleteFolderTree(['Projects', 'Projects/Research', 'Other'], [note('a', 'Projects'), note('b', 'Projects/Research'), note('c', 'Other')], 'Projects')
+    expect(result.subtree).toEqual(['Projects', 'Projects/Research'])
+    expect(result.movedNotes).toBe(2)
+    expect(result.folders).toEqual(['Other'])
+    expect(result.notes.map(({ folder }) => folder)).toEqual(['Inbox', 'Inbox', 'Other'])
+  })
+
+  it('includes descendant note paths even if folder registry is incomplete', () => {
+    const result = renameFolderTree(['Projects'], [note('n', 'Projects/MissingChild')], 'Projects', 'Work')
+    expect(result.ok && result.notes[0].folder).toBe('Work/MissingChild')
+  })
+})

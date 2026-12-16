@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "Terminote",
+  "short_name": "Terminote",
+  "description": "A local-first Markdown notes workspace.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101a13",
+  "theme_color": "#101a13",
+  "icons": [
+    { "src": "./terminote-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./terminote-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

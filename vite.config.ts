@@ -1,8 +1,34 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { defineConfig, type Plugin } from 'vite'
+import { createServiceWorker } from './src/pwa.js'
 
 // https://vite.dev/config/
+const base = process.env.GITHUB_ACTIONS ? '/terminote/' : '/'
+
+function pwaPlugin(): Plugin {
+  return {
+    name: 'terminote-pwa',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const publicAssets = ['manifest.webmanifest', 'terminote-logo.png', 'terminote-icon-192.png', 'terminote-icon-512.png', 'favicon.svg', 'icons.svg']
+      const assets = [...new Set(['index.html', ...Object.keys(bundle).filter((file) => file.startsWith('assets/')), ...publicAssets])].sort()
+      const hash = createHash('sha256')
+      for (const file of assets) {
+        const output = bundle[file]
+        hash.update(file)
+        if (output) hash.update(output.type === 'chunk' ? output.code : output.source)
+        else hash.update(readFileSync(resolve(file === 'index.html' ? '.' : 'public', file)))
+      }
+      const worker = createServiceWorker(base, assets, hash.digest('hex').slice(0, 12))
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: worker })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react()],
-  base: process.env.GITHUB_ACTIONS ? '/terminote/' : '/',
+  plugins: [react(), pwaPlugin()],
+  base,
 })
