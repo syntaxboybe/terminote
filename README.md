@@ -1,6 +1,6 @@
 # Terminote
 
-**Current alpha:** `0.1.0-alpha.1` · [Changelog](CHANGELOG.md)
+**Current beta:** `0.1.0-beta.1` · [Changelog](CHANGELOG.md)
 
 ## Install and offline use
 

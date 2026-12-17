@@ -1,4 +1,4 @@
-.theme-picker { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 9px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); background: var(--panel); font-size: 10px; transition: border-color .15s, background .15s; }.theme-picker:hover { border-color: var(--line-bright); background: var(--panel-2); }.theme-picker:focus-within { border-color: var(--green-dim); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 14%, transparent); }
+.theme-picker { display: flex; align-items: center; padding: 0; border: 0; border-radius: 2px; color: var(--muted); background: transparent; font-size: 11px; }
 .theme-picker select { max-width: 190px; padding: 6px 8px; border: 0; border-radius: 2px; outline: 0; color: var(--green); background: transparent; font: inherit; font-size: 10px; appearance: auto; cursor: pointer; }.theme-picker select option { color: var(--text); background: var(--panel); }
 .theme-picker select:hover { border-color: var(--green-dim); background-color: var(--panel-2); }
 .theme-picker select:focus { border-color: var(--green); box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 18%, transparent); }
@@ -28,8 +28,7 @@
 .theme-catppuccin-latte .body-input, .theme-catppuccin-latte .markdown-preview { color: #5c5f77; }
 .theme-catppuccin-latte .title-input { color: #1e66f5; }
 .theme-catppuccin-latte .brand-mark { color: #1e66f5; border-color: #1e66f5; }
-.theme-catppuccin-latte .primary-button { border-color: #1e66f5; color: #ffffff; background: #1e66f5; }.theme-catppuccin-latte .primary-button:hover { background: #1755cf; }
-.theme-catppuccin-latte .empty-editor .primary-button { box-shadow: 0 3px 10px #1e66f533; }
+.theme-catppuccin-latte .empty-editor .primary-button { border-color: transparent; color: #1e66f5; background: transparent; box-shadow: none; }.theme-catppuccin-latte .empty-editor .primary-button:hover { background: #1e66f51a; }
 
 /* Rosé Pine */
 .theme-rose-pine {
@@ -54,7 +53,6 @@
 .theme-rose-pine-dawn .body-input, .theme-rose-pine-dawn .markdown-preview { color: #575279; }
 .theme-rose-pine-dawn .title-input { color: #286983; }
 .theme-rose-pine-dawn .brand-mark { color: #286983; border-color: #286983; }
-.theme-rose-pine-dawn .primary-button { border-color: #286983; color: #fffaf3; background: #286983; }.theme-rose-pine-dawn .primary-button:hover { background: #20556a; }
-.theme-rose-pine-dawn .empty-editor .primary-button { box-shadow: 0 3px 10px #28698333; }
+.theme-rose-pine-dawn .empty-editor .primary-button { border-color: transparent; color: #286983; background: transparent; box-shadow: none; }.theme-rose-pine-dawn .empty-editor .primary-button:hover { background: #2869831a; }
 
-@media (max-width: 900px) { .theme-picker span { display: none; } .theme-picker select { max-width: 32px; color: transparent; } }
+@media (max-width: 900px) { .theme-picker select { max-width: 32px; color: transparent; } }

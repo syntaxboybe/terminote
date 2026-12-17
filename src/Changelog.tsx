@@ -6,11 +6,30 @@ export default function Changelog({ version }: ChangelogProps) {
       <header className="changelog-header">
         <p className="changelog-eyebrow">Release notes</p>
         <h1 id="changelog-title">Terminote <span>v{version}</span></h1>
-        <p>What’s new in this alpha release.</p>
+        <p>What’s new in this beta release.</p>
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">
-          <h2>v{version} <span>Alpha 1</span></h2>
+          <h2>v{version} <span>Beta 1</span></h2>
+          <time dateTime="2026-12-17">December 17, 2026</time>
+        </div>
+        <p>First public beta of Terminote: streamlined bracketed terminal controls, bulk note management, and full keyboard workflows.</p>
+        <ul>
+          <li>Replaced icon buttons, modal icons, and note file symbols with uniform bracketed plain-text labels and consistent button colors across themes.</li>
+          <li>Added highlighted first-letter Shift shortcuts across topbar, sidebar, and note-list buttons (including Shift+R / Esc for releases/return), plus arrow-key and number shortcuts in the palette and IO menus.</li>
+          <li>Added automatic app version syncing driven directly by the latest CHANGELOG.md release entry.</li>
+          <li>Added full arrow-key tree navigation, folder menu keyboard navigation, and folder search filtering with collapsed ancestor reveal.</li>
+          <li>Added bulk note selection with bulk Trash, bulk restore, and bulk permanent delete.</li>
+          <li>Added kanban drag-and-drop column/card target indicators and exact card drop positioning.</li>
+          <li>Replaced the note status dropdown with a Left/Right prev/next stepper focused via Shift+S, and added keyboard pane resizing ([ / ], Shift+←/→, =).</li>
+          <li>Added Left/Right and y/n shortcuts in confirmation modals, shortcut hints on all modal buttons, input autofocus, and leaf-only sub-folder rename prefill.</li>
+          <li>Removed pane divider gaps and duplicate borders, equalizing focused pane border brightness.</li>
+        </ul>
+        <p className="changelog-notice">Notes are stored locally in this browser. This beta does not sync notes between devices; export backups regularly.</p>
+      </article>
+      <article className="changelog-release">
+        <div className="changelog-release-heading">
+          <h2>v0.1.0-alpha.1 <span>Alpha 1</span></h2>
           <time dateTime="2026-12-16">December 16, 2026</time>
         </div>
         <p>First public alpha of Terminote: a local-first Markdown notes workspace.</p>
@@ -23,7 +42,6 @@ export default function Changelog({ version }: ChangelogProps) {
           <li>Install as a PWA and launch the cached app shell offline after first online load.</li>
           <li>Use keyboard shortcuts, accessible dialogs, and adjustable workspace panes.</li>
         </ul>
-        <p className="changelog-notice">Notes are stored locally in this browser. This alpha does not sync notes between devices; export backups regularly.</p>
       </article>
     </section>
   )

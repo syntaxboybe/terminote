@@ -4,10 +4,27 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import { createServiceWorker } from './src/pwa.js'
+import { syncVersionFromChangelog } from './scripts/sync-version.mjs'
 
 // https://vite.dev/config/
 const base = process.env.GITHUB_ACTIONS ? '/terminote/' : '/'
-const appVersion = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version as string
+const appVersion = syncVersionFromChangelog().version
+
+function changelogVersionPlugin(): Plugin {
+  const changelogPath = resolve('CHANGELOG.md')
+  return {
+    name: 'terminote-changelog-version',
+    buildStart() {
+      syncVersionFromChangelog()
+    },
+    configureServer(server) {
+      server.watcher.add(changelogPath)
+      server.watcher.on('change', (file) => {
+        if (resolve(file) === changelogPath) syncVersionFromChangelog()
+      })
+    },
+  }
+}
 
 function pwaPlugin(): Plugin {
   return {
@@ -30,7 +47,7 @@ function pwaPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), pwaPlugin()],
+  plugins: [react(), changelogVersionPlugin(), pwaPlugin()],
   base,
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
 })

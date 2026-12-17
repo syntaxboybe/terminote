@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { moveNoteToTrash, permanentlyDeleteNote, restoreNote } from './trash'
+import { moveNotesToTrash, moveNoteToTrash, permanentlyDeleteNote, permanentlyDeleteNotes, restoreNote, restoreNotes } from './trash'
 import type { Note } from './backup'
 
 const note: Note = { id: 'n1', title: 'Title', body: 'Body', folder: 'Projects', tags: ['tag'], status: 'done', createdAt: 10, updatedAt: 20 }
@@ -17,5 +17,18 @@ describe('trash operations', () => {
   })
   it('permanently deletes only requested note', () => {
     expect(permanentlyDeleteNote([{ ...note, deletedAt: 30 }, { ...note, id: 'other' }], note.id)).toEqual([{ ...note, id: 'other' }])
+  })
+  it('supports bulk trash, restore, and permanent delete without mutating input', () => {
+    const list: Note[] = [note, { ...note, id: 'n2', folder: 'Missing' }, { ...note, id: 'n3' }]
+    const trashed = moveNotesToTrash(list, ['n1', 'n2'], 50)
+    expect(trashed.map((item) => item.deletedAt)).toEqual([50, 50, undefined])
+    expect(list[0].deletedAt).toBeUndefined()
+
+    const restored = restoreNotes(trashed, ['n1', 'n2'], ['Inbox', 'Projects'])
+    expect(restored[0]).toEqual(note)
+    expect(restored[1]).toEqual({ ...note, id: 'n2', folder: 'Inbox' })
+
+    const remaining = permanentlyDeleteNotes(trashed, ['n1', 'n2'])
+    expect(remaining.map((item) => item.id)).toEqual(['n3'])
   })
 })

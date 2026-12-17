@@ -47,7 +47,7 @@ describe('modal accessibility', () => {
     expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
     expect(screen.getByRole('textbox', { name: 'Note body' })).toBeTruthy()
     expect(screen.getByRole('textbox', { name: 'Tags, comma separated' })).toBeTruthy()
-    expect(screen.getByRole('combobox', { name: 'Note status' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Note status' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Import and export' }))
     expect(screen.getByRole('menuitem', { name: 'Import Markdown files' }).getAttribute('tabindex')).toBe('0')
     const separator = screen.getByRole('separator', { name: /Resize sidebar/ })
@@ -55,12 +55,12 @@ describe('modal accessibility', () => {
     expect(separator.getAttribute('aria-valuenow')).toBe('235')
   })
 
-  it('opens the changelog page and displays the alpha version', () => {
+  it('opens the changelog page and displays the beta version', () => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Open changelog' }))
-    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-alpha.1' })).toBeTruthy()
-    expect(screen.getByText('First public alpha of Terminote: a local-first Markdown notes workspace.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.1' })).toBeTruthy()
+    expect(screen.getByText('First public beta of Terminote: streamlined bracketed terminal controls, bulk note management, and full keyboard workflows.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Back to notes' }))
     expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
   })
@@ -83,5 +83,314 @@ describe('modal accessibility', () => {
     expect((document.querySelector('.workspace') as HTMLElement | null)?.inert).toBe(true)
     const results = await axe.run(dialog, { rules: { 'color-contrast': { enabled: false } } })
     expect(results.violations).toEqual([])
+  })
+
+  it('renders plain bracketed text labels without icons on action buttons and menus', () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    render(<App />)
+
+    const iconGlyphs = /[☰⌖⇄⇵↔?⋮＋+▣⌫◉◌•✎×☷▦↶↑↓⌕⇩⇧←󰸉✓]/u
+
+    expect(screen.getByRole('button', { name: 'Toggle navigation' }).textContent).toBe('[menu]')
+    expect(screen.getByRole('button', { name: /Focus .* pane/ }).textContent).toBe('[focus]')
+    expect(screen.getByRole('button', { name: /Switch to .* mode/ }).textContent).toBe('[mode: normal]')
+    expect(screen.getByRole('button', { name: /Workspace layout:/ }).textContent).toBe('[workspace]')
+    expect(screen.getByRole('button', { name: 'Keyboard shortcuts' }).textContent).toBe('[help]')
+    expect(screen.getByRole('button', { name: 'Choose theme' }).textContent).toBe('[palette]')
+    expect(screen.getByRole('button', { name: 'Import and export' }).textContent).toBe('[io]')
+    expect(screen.getByRole('button', { name: 'New note' }).textContent).toBe('[new]')
+    expect(screen.getByRole('button', { name: 'Select notes' }).textContent).toBe('[check]')
+    expect(screen.getByRole('button', { name: 'List view' }).textContent).toBe('[list]')
+    expect(screen.getByRole('button', { name: 'Board view' }).textContent).toBe('[board]')
+    expect(screen.getByRole('button', { name: 'Create note' }).textContent).toBe('[new]')
+    expect(screen.getByRole('button', { name: 'Preview' }).textContent).toBe('[preview]')
+    expect(screen.getByRole('button', { name: 'Edit' }).textContent).toBe('[edit]')
+    expect(screen.getByRole('button', { name: 'Move to Trash' }).textContent).toBe('[delete]')
+    expect(screen.getByRole('button', { name: 'Find in note' }).textContent).toBe('[find]')
+    expect(screen.getByRole('button', { name: 'Open editor actions' }).textContent).toBe('[menu]')
+    expect(screen.getByRole('button', { name: 'Add folder' }).textContent).toBe('[dir]')
+    expect(screen.getByRole('button', { name: 'Show hidden sidebar menus' }).textContent).toBe('[unhide]')
+    expect(screen.getByRole('button', { name: 'All notes' }).textContent).not.toMatch(iconGlyphs)
+    expect(screen.getByRole('button', { name: 'Trash' }).textContent).not.toMatch(iconGlyphs)
+    expect(screen.getByRole('button', { name: 'Open changelog' }).textContent).toContain('[releases]')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import and export' }))
+    for (const item of screen.getAllByRole('menuitem')) {
+      expect(item.textContent).toMatch(/^\[.+\]/)
+      expect(item.textContent).not.toMatch(iconGlyphs)
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose theme' }))
+    for (const item of screen.getAllByRole('menuitem')) {
+      expect(item.textContent).toMatch(/^\[.+\]/)
+      expect(item.textContent).not.toMatch(iconGlyphs)
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open editor actions' }))
+    const editorMenuButtons = document.querySelectorAll('.editor-menu-wrap .action-menu button')
+    expect(editorMenuButtons.length).toBe(5)
+    for (const button of editorMenuButtons) {
+      expect(button.textContent).toMatch(/^\[.+\]$/)
+      expect(button.textContent).not.toMatch(iconGlyphs)
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Find in note' }))
+    expect(screen.getByRole('button', { name: 'Previous match' }).textContent).toBe('[prev]')
+    expect(screen.getByRole('button', { name: 'Next match' }).textContent).toBe('[next]')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    const dialog = screen.getByRole('dialog', { name: 'Move note to Trash?' })
+    expect(dialog.querySelector('.modal-icon, img, svg')).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Cancel' }).textContent).toContain('[cancel]')
+    expect(within(dialog).getByRole('button', { name: 'Move to Trash' }).textContent).toContain('[move to trash]')
+  })
+
+  it('supports Left/Right arrow selection and y/n shortcuts in confirmation modal', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    const dialog = screen.getByRole('dialog', { name: 'Move note to Trash?' })
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+    const confirm = within(dialog).getByRole('button', { name: 'Move to Trash' })
+
+    await waitFor(() => expect(document.activeElement).toBe(cancel))
+    await user.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(confirm)
+    await user.keyboard('{ArrowLeft}')
+    expect(document.activeElement).toBe(cancel)
+    await user.keyboard('l')
+    expect(document.activeElement).toBe(confirm)
+    await user.keyboard('h')
+    expect(document.activeElement).toBe(cancel)
+
+    await user.keyboard('n')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText('Focus test')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    expect(screen.getByRole('dialog', { name: 'Move note to Trash?' })).toBeTruthy()
+    await user.keyboard('y')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('Focus test')).toBeNull()
+  })
+
+  it('resizes focused pane with bracket, Shift+Arrow, and reset shortcuts', () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    render(<App />)
+
+    const sidebarSep = screen.getByRole('separator', { name: /Resize sidebar/ })
+    const listSep = screen.getByRole('separator', { name: /Resize note list/ })
+
+    // Default paneFocus is 'list' (345px)
+    expect(listSep.getAttribute('aria-valuenow')).toBe('345')
+    fireEvent.keyDown(document, { key: ']' })
+    expect(listSep.getAttribute('aria-valuenow')).toBe('365')
+    fireEvent.keyDown(document, { key: '[' })
+    expect(listSep.getAttribute('aria-valuenow')).toBe('345')
+    fireEvent.keyDown(document, { key: 'ArrowRight', shiftKey: true })
+    expect(listSep.getAttribute('aria-valuenow')).toBe('365')
+    fireEvent.keyDown(document, { key: 'ArrowLeft', shiftKey: true })
+    expect(listSep.getAttribute('aria-valuenow')).toBe('345')
+
+    // Move focus left to 'sidebar' (225px) and grow/reset
+    fireEvent.keyDown(document, { key: 'ArrowLeft' })
+    fireEvent.keyDown(document, { key: ']' })
+    expect(sidebarSep.getAttribute('aria-valuenow')).toBe('245')
+    fireEvent.keyDown(document, { key: '=' })
+    expect(sidebarSep.getAttribute('aria-valuenow')).toBe('225')
+    expect(listSep.getAttribute('aria-valuenow')).toBe('345')
+
+    // Move focus right to 'list' then 'editor': growing editor shrinks list pane
+    fireEvent.keyDown(document, { key: 'ArrowRight' })
+    fireEvent.keyDown(document, { key: 'ArrowRight' })
+    fireEvent.keyDown(document, { key: ']' })
+    expect(listSep.getAttribute('aria-valuenow')).toBe('325')
+  })
+
+  it('cycles note status with prev/next buttons and Left/Right arrows only', () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    render(<App />)
+
+    const stepper = screen.getByRole('group', { name: 'Note status' })
+    const prevBtn = within(stepper).getByRole('button', { name: 'Previous status' })
+    const nextBtn = within(stepper).getByRole('button', { name: 'Next status' })
+
+    expect(prevBtn.textContent).toBe('[prev]')
+    expect(nextBtn.textContent).toBe('[next]')
+    expect(stepper.querySelector('.status-value')?.textContent).toBe('Active')
+
+    // Click next / prev
+    fireEvent.click(nextBtn)
+    expect(stepper.querySelector('.status-value')?.textContent).toBe('In-progress')
+    fireEvent.click(prevBtn)
+    expect(stepper.querySelector('.status-value')?.textContent).toBe('Active')
+
+    // ArrowRight / ArrowLeft when focused on stepper
+    stepper.focus()
+    fireEvent.keyDown(stepper, { key: 'ArrowRight' })
+    expect(stepper.querySelector('.status-value')?.textContent).toBe('In-progress')
+    fireEvent.keyDown(stepper, { key: 'ArrowRight' })
+    expect(stepper.querySelector('.status-value')?.textContent).toBe('Done')
+    fireEvent.keyDown(stepper, { key: 'ArrowLeft' })
+    expect(stepper.querySelector('.status-value')?.textContent).toBe('In-progress')
+
+    // ArrowUp / ArrowDown must NOT change status
+    fireEvent.keyDown(stepper, { key: 'ArrowDown' })
+    fireEvent.keyDown(stepper, { key: 'ArrowUp' })
+    expect(stepper.querySelector('.status-value')?.textContent).toBe('In-progress')
+
+    // Wrapping from Active backwards goes to Archived
+    fireEvent.keyDown(stepper, { key: 'ArrowLeft' })
+    expect(stepper.querySelector('.status-value')?.textContent).toBe('Active')
+    fireEvent.keyDown(stepper, { key: 'ArrowLeft' })
+    expect(stepper.querySelector('.status-value')?.textContent).toBe('Archived')
+
+    // Shift+S focuses the status stepper so Left/Right arrows immediately work
+    stepper.blur()
+    expect(document.activeElement).not.toBe(stepper)
+    fireEvent.keyDown(document, { key: 'S', shiftKey: true })
+    expect(document.activeElement).toBe(stepper)
+    fireEvent.keyDown(stepper, { key: 'ArrowRight' })
+    expect(stepper.querySelector('.status-value')?.textContent).toBe('Active')
+  })
+
+  it('autofocuses text input in folder modals and displays shortcut hints on all modal buttons', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    render(<App />)
+
+    // Create folder modal: autofocuses input, shows esc / enter hints, submits on Enter
+    fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))
+    const createDialog = screen.getByRole('dialog', { name: 'Create folder' })
+    const createInput = within(createDialog).getByRole('textbox', { name: 'New folder name' })
+    await waitFor(() => expect(document.activeElement).toBe(createInput))
+    expect(within(createDialog).getByRole('button', { name: 'Cancel' }).querySelector('kbd')?.textContent).toBe('esc')
+    expect(within(createDialog).getByRole('button', { name: 'Create folder' }).querySelector('kbd')?.textContent).toBe('enter')
+    fireEvent.change(createInput, { target: { value: 'Ideas' } })
+    fireEvent.keyDown(createInput, { key: 'Enter' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.querySelector('[data-folder-name="Ideas"]')).toBeTruthy()
+
+    // Keyboard shortcuts modal: shows esc hint on close button and closes on q
+    fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }))
+    const helpDialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' })
+    expect(within(helpDialog).getByRole('button', { name: 'Close' }).querySelector('kbd')?.textContent).toBe('esc')
+    fireEvent.keyDown(window, { key: 'q' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('highlights first mnemonic letter and triggers topbar/list actions with Shift+letter', () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    render(<App />)
+
+    expect(screen.getByRole('button', { name: 'List view' }).querySelector('.mnemonic-key')?.textContent).toBe('l')
+    expect(screen.getByRole('button', { name: 'Board view' }).querySelector('.mnemonic-key')?.textContent).toBe('b')
+    expect(screen.getByRole('button', { name: 'Select notes' }).querySelector('.mnemonic-key')?.textContent).toBe('c')
+    expect(screen.getByRole('button', { name: 'Choose theme' }).querySelector('.mnemonic-key')?.textContent).toBe('p')
+    expect(screen.getByRole('button', { name: 'Import and export' }).querySelector('.mnemonic-key')?.textContent).toBe('i')
+    expect(screen.getByRole('button', { name: 'All notes' }).querySelector('.mnemonic-key')?.textContent).toBe('a')
+    expect(screen.getByRole('button', { name: 'Trash' }).querySelector('.mnemonic-key')?.textContent).toBe('t')
+    expect(screen.getByRole('button', { name: 'Show hidden sidebar menus' }).querySelector('.mnemonic-key')?.textContent).toBe('u')
+    expect(screen.getByRole('button', { name: 'Add folder' }).querySelector('.mnemonic-key')?.textContent).toBe('d')
+    expect(screen.getByRole('button', { name: 'Open changelog' }).querySelector('.mnemonic-key')?.textContent).toBe('r')
+    expect(screen.getByRole('button', { name: 'Open actions for Inbox' }).querySelector('.mnemonic-key')?.textContent).toBe('m')
+
+    // Shift+B switches to kanban board, Shift+L switches back to list
+    fireEvent.keyDown(document, { key: 'B', shiftKey: true })
+    expect(document.querySelector('.kanban-board')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'L', shiftKey: true })
+    expect(document.querySelector('.kanban-board')).toBeNull()
+
+    // Shift+C toggles bulk selection bar
+    fireEvent.keyDown(document, { key: 'C', shiftKey: true })
+    expect(document.querySelector('.bulk-bar')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'C', shiftKey: true })
+    expect(document.querySelector('.bulk-bar')).toBeNull()
+
+    // Shift+W cycles workspace layout
+    fireEvent.keyDown(document, { key: 'W', shiftKey: true })
+    expect(screen.getByRole('button', { name: 'Workspace layout: vertical' })).toBeTruthy()
+
+    // Shift+P toggles theme palette menu, Shift+I toggles IO menu
+    fireEvent.keyDown(document, { key: 'P', shiftKey: true })
+    expect(document.querySelector('.theme-menu')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'I', shiftKey: true })
+    expect(document.querySelector('.backup-menu')).toBeTruthy()
+    expect(document.querySelector('.theme-menu')).toBeNull()
+
+    // Shift+T jumps to Trash, Shift+A jumps back to All notes
+    fireEvent.keyDown(document, { key: 'T', shiftKey: true })
+    expect(screen.getByRole('button', { name: 'Trash' }).className).toContain('selected')
+    fireEvent.keyDown(document, { key: 'A', shiftKey: true })
+    expect(screen.getByRole('button', { name: 'All notes' }).className).toContain('selected')
+
+    // Shift+U toggles hidden sidebar visibility
+    fireEvent.keyDown(document, { key: 'U', shiftKey: true })
+    expect(screen.getByRole('button', { name: 'Hide hidden sidebar menus' })).toBeTruthy()
+
+    // Shift+M toggles vim mode (normal -> insert -> normal)
+    fireEvent.keyDown(document, { key: 'M', shiftKey: true })
+    expect(screen.getByRole('button', { name: 'Switch to normal mode' }).textContent).toBe('[mode: insert]')
+    fireEvent.keyDown(document, { key: 'M', shiftKey: true })
+    expect(screen.getByRole('button', { name: 'Switch to insert mode' }).textContent).toBe('[mode: normal]')
+
+    // Shift+D opens Create folder modal
+    fireEvent.keyDown(document, { key: 'D', shiftKey: true })
+    expect(screen.getByRole('dialog', { name: 'Create folder' })).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    // Shift+R opens release notes changelog and toggles back to notes
+    fireEvent.keyDown(document, { key: 'R', shiftKey: true })
+    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.1' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Back to notes' }).querySelector('.mnemonic-key')?.textContent).toBe('r')
+    fireEvent.keyDown(document, { key: 'R', shiftKey: true })
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
+
+    // Shift+H opens keyboard shortcuts help
+    fireEvent.keyDown(document, { key: 'H', shiftKey: true })
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy()
+  })
+
+  it('supports arrow navigation and number shortcuts in palette and io dropdown menus', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    render(<App />)
+
+    // Open palette menu with Shift+P: auto-focuses current theme, arrows navigate, Enter selects
+    fireEvent.keyDown(document, { key: 'P', shiftKey: true })
+    const themeMenu = document.querySelector<HTMLElement>('.theme-menu')!
+    const themeItems = within(themeMenu).getAllByRole('menuitem')
+    expect(themeItems).toHaveLength(5)
+    await waitFor(() => expect(document.activeElement).toBe(themeItems[0]))
+
+    fireEvent.keyDown(document, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(themeItems[1])
+    fireEvent.keyDown(document, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(themeItems[0])
+    fireEvent.keyDown(document, { key: 'ArrowDown' })
+    fireEvent.keyDown(document, { key: 'Enter' })
+    expect(document.querySelector('.theme-menu')).toBeNull()
+    expect(document.querySelector('.app-shell')?.className).toContain('theme-catppuccin-mocha')
+
+    // Reopen palette and press '3' shortcut directly -> Catppuccin Latte
+    fireEvent.keyDown(document, { key: 'P', shiftKey: true })
+    fireEvent.keyDown(document, { key: '3' })
+    expect(document.querySelector('.theme-menu')).toBeNull()
+    expect(document.querySelector('.app-shell')?.className).toContain('theme-catppuccin-latte')
+
+    // Open io menu with Shift+I: auto-focuses first item, arrows move through button + label items, Escape closes
+    fireEvent.keyDown(document, { key: 'I', shiftKey: true })
+    const ioMenu = document.querySelector<HTMLElement>('.backup-menu')!
+    const ioItems = within(ioMenu).getAllByRole('menuitem')
+    expect(ioItems).toHaveLength(4)
+    await waitFor(() => expect(document.activeElement).toBe(ioItems[0]))
+
+    fireEvent.keyDown(document, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(ioItems[1])
+    fireEvent.keyDown(document, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(ioItems[2])
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(document.querySelector('.backup-menu')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Import and export' }))
   })
 })
