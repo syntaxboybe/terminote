@@ -50,9 +50,10 @@ describe('modal accessibility', () => {
     expect(screen.getByRole('group', { name: 'Note status' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Import and export' }))
     expect(screen.getByRole('menuitem', { name: 'Import Markdown files' }).getAttribute('tabindex')).toBe('0')
-    const separator = screen.getByRole('separator', { name: /Resize sidebar/ })
+    const [separator] = screen.getAllByRole('separator', { name: /Resize panes horizontally/ })
+    expect(separator.getAttribute('aria-valuenow')).toBe('18')
     fireEvent.keyDown(separator, { key: 'ArrowRight' })
-    expect(separator.getAttribute('aria-valuenow')).toBe('235')
+    expect(separator.getAttribute('aria-valuenow')).toBe('21')
   })
 
   it('opens the changelog page and displays the beta version', () => {
@@ -94,7 +95,7 @@ describe('modal accessibility', () => {
     expect(screen.getByRole('button', { name: 'Toggle navigation' }).textContent).toBe('[menu]')
     expect(screen.getByRole('button', { name: /Focus .* pane/ }).textContent).toBe('[focus]')
     expect(screen.getByRole('button', { name: /Switch to .* mode/ }).textContent).toBe('[mode: normal]')
-    expect(screen.getByRole('button', { name: /Workspace layout:/ }).textContent).toBe('[workspace]')
+    expect(screen.getByRole('button', { name: 'Workspace panes' }).textContent).toBe('[workspace]')
     expect(screen.getByRole('button', { name: 'Keyboard shortcuts' }).textContent).toBe('[help]')
     expect(screen.getByRole('button', { name: 'Choose theme' }).textContent).toBe('[palette]')
     expect(screen.getByRole('button', { name: 'Import and export' }).textContent).toBe('[io]')
@@ -180,33 +181,32 @@ describe('modal accessibility', () => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
     render(<App />)
 
-    const sidebarSep = screen.getByRole('separator', { name: /Resize sidebar/ })
-    const listSep = screen.getByRole('separator', { name: /Resize note list/ })
+    const [sidebarSep, listSep] = screen.getAllByRole('separator', { name: /Resize panes horizontally/ })
 
-    // Default paneFocus is 'list' (345px)
-    expect(listSep.getAttribute('aria-valuenow')).toBe('345')
+    // Default focused pane is 'list' (34% of main split)
+    expect(listSep.getAttribute('aria-valuenow')).toBe('34')
     fireEvent.keyDown(document, { key: ']' })
-    expect(listSep.getAttribute('aria-valuenow')).toBe('365')
+    expect(listSep.getAttribute('aria-valuenow')).toBe('38')
     fireEvent.keyDown(document, { key: '[' })
-    expect(listSep.getAttribute('aria-valuenow')).toBe('345')
+    expect(listSep.getAttribute('aria-valuenow')).toBe('34')
     fireEvent.keyDown(document, { key: 'ArrowRight', shiftKey: true })
-    expect(listSep.getAttribute('aria-valuenow')).toBe('365')
+    expect(listSep.getAttribute('aria-valuenow')).toBe('38')
     fireEvent.keyDown(document, { key: 'ArrowLeft', shiftKey: true })
-    expect(listSep.getAttribute('aria-valuenow')).toBe('345')
+    expect(listSep.getAttribute('aria-valuenow')).toBe('34')
 
-    // Move focus left to 'sidebar' (225px) and grow/reset
+    // Move focus left to 'sidebar' (18% of root split) and grow/reset
     fireEvent.keyDown(document, { key: 'ArrowLeft' })
     fireEvent.keyDown(document, { key: ']' })
-    expect(sidebarSep.getAttribute('aria-valuenow')).toBe('245')
+    expect(sidebarSep.getAttribute('aria-valuenow')).toBe('22')
     fireEvent.keyDown(document, { key: '=' })
-    expect(sidebarSep.getAttribute('aria-valuenow')).toBe('225')
-    expect(listSep.getAttribute('aria-valuenow')).toBe('345')
+    const [resetSidebarSep, resetListSep] = screen.getAllByRole('separator', { name: /Resize panes horizontally/ })
+    expect(resetSidebarSep.getAttribute('aria-valuenow')).toBe('18')
+    expect(resetListSep.getAttribute('aria-valuenow')).toBe('34')
 
-    // Move focus right to 'list' then 'editor': growing editor shrinks list pane
-    fireEvent.keyDown(document, { key: 'ArrowRight' })
+    // Move focus right from reset 'list' to 'editor': growing editor shrinks list pane ratio
     fireEvent.keyDown(document, { key: 'ArrowRight' })
     fireEvent.keyDown(document, { key: ']' })
-    expect(listSep.getAttribute('aria-valuenow')).toBe('325')
+    expect(resetListSep.getAttribute('aria-valuenow')).toBe('30')
   })
 
   it('cycles note status with prev/next buttons and Left/Right arrows only', () => {
@@ -308,9 +308,11 @@ describe('modal accessibility', () => {
     fireEvent.keyDown(document, { key: 'C', shiftKey: true })
     expect(document.querySelector('.bulk-bar')).toBeNull()
 
-    // Shift+W cycles workspace layout
+    // Shift+W toggles workspace panes menu
     fireEvent.keyDown(document, { key: 'W', shiftKey: true })
-    expect(screen.getByRole('button', { name: 'Workspace layout: vertical' })).toBeTruthy()
+    expect(document.querySelector('.workspace-menu')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'W', shiftKey: true })
+    expect(document.querySelector('.workspace-menu')).toBeNull()
 
     // Shift+P toggles theme palette menu, Shift+I toggles IO menu
     fireEvent.keyDown(document, { key: 'P', shiftKey: true })

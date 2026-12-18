@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent, CSSProperties, DragEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent, CSSProperties, DragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import './App.css'
 import './theme-overrides.css'
 import './theme-picker-overrides.css'
@@ -8,13 +8,29 @@ import type { Backup, Note, NoteStatus } from './backup'
 import { persistNotes } from './persistence'
 import { mergeConcurrentNotes } from './sync'
 import { deleteFolderTree, hasFollowingFolderSibling, isFolderOrDescendant, renameFolderTree } from './folders'
-import { normalizeTags } from './tags'
 import { shouldHandleGlobalShortcut } from './shortcuts'
 import { markdownToNote, noteToMarkdown, safeFileSegment, uniqueArchivePath } from './markdownFiles'
 import { strToU8, zipSync } from 'fflate'
-import { renderMarkdown } from './markdown'
 import { moveNotesToTrash, moveNoteToTrash, permanentlyDeleteNote, permanentlyDeleteNotes, restoreNote, restoreNotes } from './trash'
 import Changelog from './Changelog'
+import EditorPane from './EditorPane'
+import type { EditorPaneHandle } from './EditorPane'
+import {
+  closePane,
+  createDefaultPaneTree,
+  findFirstLeafByKind,
+  findLeaf,
+  hasPaneKind,
+  listLeaves,
+  loadPaneTree,
+  resizePane,
+  resizeSplit,
+  setPaneKind,
+  setPaneNote,
+  splitPane,
+  swapPanes,
+} from './paneTree'
+import type { PaneKind, PaneLeaf, PaneNode, SplitDirection } from './paneTree'
 import { APP_VERSION } from './version'
 
 type ViewMode = 'list' | 'kanban'
@@ -22,9 +38,9 @@ type ViewMode = 'list' | 'kanban'
 const STORAGE_KEY = 'terminote.notes.v1'
 const FOLDER_KEY = 'terminote.folders.v1'
 const THEME_KEY = 'terminote.theme.v1'
-const LAYOUT_KEY = 'terminote.layout.v1'
-const WORKSPACE_MODE_KEY = 'terminote.workspace-mode.v1'
+const PANES_KEY = 'terminote.panes.v1'
 const HIDDEN_FOLDERS_KEY = 'terminote.hidden-folders.v1'
+const PANE_RATIO_STEP = 0.04
 
 type Theme = 'terminal' | 'catppuccin-mocha' | 'catppuccin-latte' | 'rose-pine' | 'rose-pine-dawn'
 
@@ -39,23 +55,6 @@ const themes: { value: Theme; label: string }[] = [
 function loadTheme(): Theme {
   const saved = localStorage.getItem(THEME_KEY) as Theme | null
   return themes.some((theme) => theme.value === saved) ? saved as Theme : 'terminal'
-}
-
-function loadWorkspaceMode(): 'horizontal' | 'vertical' | 'scroll' {
-  const saved = localStorage.getItem(WORKSPACE_MODE_KEY)
-  return saved === 'vertical' || saved === 'scroll' ? saved : 'horizontal'
-}
-
-const DEFAULT_LAYOUT = { sidebar: 225, list: 345 }
-const PANE_RESIZE_STEP = 20
-
-function loadLayout() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) || '{}')
-    return { sidebar: Number(saved.sidebar) || DEFAULT_LAYOUT.sidebar, list: Number(saved.list) || DEFAULT_LAYOUT.list }
-  } catch {
-    return { ...DEFAULT_LAYOUT }
-  }
 }
 
 const starterNotes: Note[] = []
@@ -95,8 +94,6 @@ function plainPreview(body: string) {
   return body.replace(/[#*_>`~-]/g, '').replace(/\n+/g, ' ').trim()
 }
 
-const NOTE_STATUSES: NoteStatus[] = ['active', 'in-progress', 'done', 'archived']
-
 function formatStatusLabel(status: NoteStatus) {
   return status === 'active' ? 'Active' : status === 'in-progress' ? 'In-progress' : status === 'done' ? 'Done' : 'Archived'
 }
@@ -121,23 +118,23 @@ function App() {
   const [selectedId, setSelectedId] = useState<string>(() => loadNotes()[0]?.id ?? '')
   const [folderFilter, setFolderFilter] = useState('All notes')
   const [query, setQuery] = useState('')
-  const [contentSearchOpen, setContentSearchOpen] = useState(false)
-  const [contentMatchIndex, setContentMatchIndex] = useState(0)
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved')
-  const [contentQuery, setContentQuery] = useState('')
-  const [tagsDraft, setTagsDraft] = useState(() => loadNotes()[0]?.tags.join(', ') ?? '')
-  const tagsDraftRef = useRef(tagsDraft)
-  const tagsDraftNoteIdRef = useRef(loadNotes()[0]?.id ?? '')
-  const [showPreview, setShowPreview] = useState(false)
   const [mobileNav, setMobileNav] = useState(false)
   const [theme, setTheme] = useState<Theme>(loadTheme)
   const [viewMode, setViewMode] = useState<ViewMode>('list')
-  const [workspaceMode, setWorkspaceMode] = useState(loadWorkspaceMode)
-  const [paneFocus, setPaneFocus] = useState<'sidebar' | 'list' | 'editor'>('list')
+  const [paneTree, setPaneTree] = useState<PaneNode>(() => loadPaneTree(localStorage, PANES_KEY, loadNotes()[0]?.id ?? ''))
+  const [focusedPaneId, setFocusedPaneId] = useState<string>(() => {
+    const initialTree = loadPaneTree(localStorage, PANES_KEY, loadNotes()[0]?.id ?? '')
+    return findFirstLeafByKind(initialTree, 'list')?.id ?? listLeaves(initialTree)[0]?.id ?? 'pane-list'
+  })
+  const [lastEditorPaneId, setLastEditorPaneId] = useState<string>(() => {
+    const initialTree = loadPaneTree(localStorage, PANES_KEY, loadNotes()[0]?.id ?? '')
+    return findFirstLeafByKind(initialTree, 'editor')?.id ?? ''
+  })
+  const [zoomedPaneId, setZoomedPaneId] = useState<string | null>(null)
   const [hiddenFolders, setHiddenFolders] = useState<string[]>(loadHiddenFolders)
   const [expandedFolders, setExpandedFolders] = useState<string[]>(() => loadFolders())
   const [showHidden, setShowHidden] = useState(false)
-  const [layout, setLayout] = useState(loadLayout)
   const [draggedNoteId, setDraggedNoteId] = useState<string | null>(null)
   const [draggedFolder, setDraggedFolder] = useState<string | null>(null)
   const [noteDropTarget, setNoteDropTarget] = useState<{ id: string; position: 'before' | 'after' } | null>(null)
@@ -149,19 +146,21 @@ function App() {
   const [newFolderOpen, setNewFolderOpen] = useState(false)
   const [newFolderParent, setNewFolderParent] = useState<string | null>(null)
   const [newFolderValue, setNewFolderValue] = useState('')
+  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
+  const [paneContextMenu, setPaneContextMenu] = useState<{ paneId: string; x: number; y: number } | null>(null)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
   const [backupMenuOpen, setBackupMenuOpen] = useState(false)
-  const [editorMenuOpen, setEditorMenuOpen] = useState(false)
   const [folderMenuOpen, setFolderMenuOpen] = useState<string | null>(null)
   const [bulkState, setBulkState] = useState<{ scope: string; active: boolean; ids: string[] }>({ scope: 'All notes', active: false, ids: [] })
   const [keybindHelp, setKeybindHelp] = useState(false)
   const [changelogOpen, setChangelogOpen] = useState(false)
   const [vimMode, setVimMode] = useState<'normal' | 'insert'>('normal')
   const searchInputRef = useRef<HTMLInputElement>(null)
-  const contentSearchRef = useRef<HTMLInputElement>(null)
-  const statusStepperRef = useRef<HTMLDivElement>(null)
-  const bodyInputRef = useRef<HTMLTextAreaElement>(null)
-  const bodyHighlightRef = useRef<HTMLDivElement>(null)
+  const editorHandlesRef = useRef<Map<string, EditorPaneHandle>>(new Map())
+  const registerEditorHandle = useCallback((paneId: string, handle: EditorPaneHandle | null) => {
+    if (handle) editorHandlesRef.current.set(paneId, handle)
+    else editorHandlesRef.current.delete(paneId)
+  }, [])
 
   useEffect(() => {
     setSaveState('saving')
@@ -218,8 +217,7 @@ function App() {
   }, [])
   useEffect(() => localStorage.setItem(FOLDER_KEY, JSON.stringify(folders)), [folders])
   useEffect(() => localStorage.setItem(THEME_KEY, theme), [theme])
-  useEffect(() => localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)), [layout])
-  useEffect(() => localStorage.setItem(WORKSPACE_MODE_KEY, workspaceMode), [workspaceMode])
+  useEffect(() => localStorage.setItem(PANES_KEY, JSON.stringify(paneTree)), [paneTree])
   useEffect(() => localStorage.setItem(HIDDEN_FOLDERS_KEY, JSON.stringify(hiddenFolders)), [hiddenFolders])
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
@@ -316,40 +314,14 @@ function App() {
       if (previousFocus?.isConnected) previousFocus.focus()
     }
   }, [modalOpen])
-  const contentMatches = selected && contentQuery ? [...selected.body.matchAll(new RegExp(contentQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'))] : []
-
-  function jumpToContentMatch(direction = 1) {
-    if (!selected || !contentMatches.length || !bodyInputRef.current) return
-    const nextIndex = (contentMatchIndex + direction + contentMatches.length) % contentMatches.length
-    const start = contentMatches[nextIndex].index ?? 0
-    bodyInputRef.current.setSelectionRange(start, start + contentQuery.length)
-    const line = selected.body.slice(0, start).split('\n').length
-    bodyInputRef.current.scrollTop = Math.max(0, (line - 3) * 13 * 1.8)
-    setContentMatchIndex(nextIndex)
-    setVimMode('normal')
-  }
-
-  useEffect(() => {
-    setContentMatchIndex(0)
-  }, [contentQuery, selectedId])
-  useEffect(() => {
-    const previousId = tagsDraftNoteIdRef.current
-    if (previousId && previousId !== selectedId) {
-      const committed = normalizeTags(tagsDraftRef.current)
-      setNotes((all) => all.map((note) => note.id === previousId ? { ...note, tags: committed, updatedAt: Date.now() } : note))
-    }
-    const nextDraft = notes.find((note) => note.id === selectedId)?.tags.join(', ') ?? ''
-    tagsDraftNoteIdRef.current = selectedId
-    tagsDraftRef.current = nextDraft
-    setTagsDraft(nextDraft)
-  }, [selectedId])
-
-  useEffect(() => {
-    if (!contentSearchOpen || !contentQuery || !selected) return
-    const index = selected.body.toLocaleLowerCase().indexOf(contentQuery.toLocaleLowerCase())
-    if (index < 0 || !bodyInputRef.current) return
-    bodyInputRef.current.setSelectionRange(index, index + contentQuery.length)
-  }, [contentSearchOpen, contentQuery, selected])
+  const paneLeaves = useMemo(() => listLeaves(paneTree), [paneTree])
+  const activeFocusedPaneId = findLeaf(paneTree, focusedPaneId)?.id ?? paneLeaves[0]?.id ?? ''
+  const activeFocusedLeaf = findLeaf(paneTree, activeFocusedPaneId)
+  const paneFocus: PaneKind = activeFocusedLeaf?.kind ?? 'list'
+  const activeEditorPaneId = (findLeaf(paneTree, lastEditorPaneId)?.kind === 'editor' ? lastEditorPaneId : findFirstLeafByKind(paneTree, 'editor')?.id) ?? ''
+  const activeZoomedLeaf = zoomedPaneId ? findLeaf(paneTree, zoomedPaneId) : null
+  const hasSidebarPane = hasPaneKind(paneTree, 'sidebar')
+  const hasListPane = hasPaneKind(paneTree, 'list')
   const visibleFolders = useMemo(() => {
     const needle = query.toLowerCase().trim()
     const allowed = folders.filter((folder) => showHidden || !hiddenFolders.includes(folder))
@@ -387,6 +359,40 @@ function App() {
   )
   const bulkSelecting = (bulkState.scope === folderFilter && bulkState.active) || activeSelectedIds.length > 0
   const allFilteredSelected = filteredNotes.length > 0 && activeSelectedIds.length === filteredNotes.length
+  useEffect(() => {
+    if (!workspaceMenuOpen) return
+    const focusTimer = window.setTimeout(() => {
+      document.querySelector<HTMLElement>('.workspace-menu [role="menuitem"]')?.focus()
+    }, 0)
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.workspace-menu-wrap')) {
+        setWorkspaceMenuOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () => {
+      window.clearTimeout(focusTimer)
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+    }
+  }, [workspaceMenuOpen])
+
+  useEffect(() => {
+    if (!paneContextMenu) return
+    const focusTimer = window.setTimeout(() => {
+      document.querySelector<HTMLElement>('.pane-context-menu [role="menuitem"]')?.focus()
+    }, 0)
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.pane-context-menu')) {
+        setPaneContextMenu(null)
+      }
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () => {
+      window.clearTimeout(focusTimer)
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+    }
+  }, [paneContextMenu])
+
   useEffect(() => {
     if (!themeMenuOpen) return
     const focusTimer = window.setTimeout(() => {
@@ -471,8 +477,9 @@ function App() {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
       event.preventDefault()
       event.stopPropagation()
-      setContentSearchOpen(true)
-      window.setTimeout(() => contentSearchRef.current?.focus(), 0)
+      if (activeEditorPaneId) {
+        editorHandlesRef.current.get(activeEditorPaneId)?.openFind()
+      }
       return
     }
     if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'k' || event.code === 'KeyK')) {
@@ -483,7 +490,7 @@ function App() {
       searchInputRef.current?.select()
       return
     }
-    const codeKeys: Record<string, string> = { KeyH: 'h', KeyJ: 'j', KeyK: 'k', KeyL: 'l', KeyN: 'n', KeyP: 'p', KeyD: 'd', KeyE: 'e', KeyI: 'i', KeyM: 'm', KeyA: 'a', KeyS: 's', KeyR: 'r', KeyV: 'v', KeyX: 'x', KeyF: 'f', KeyW: 'w', KeyT: 't', KeyB: 'b', KeyC: 'c', KeyU: 'u' }
+    const codeKeys: Record<string, string> = { KeyH: 'h', KeyJ: 'j', KeyK: 'k', KeyL: 'l', KeyN: 'n', KeyP: 'p', KeyD: 'd', KeyE: 'e', KeyI: 'i', KeyM: 'm', KeyA: 'a', KeyS: 's', KeyR: 'r', KeyV: 'v', KeyX: 'x', KeyF: 'f', KeyW: 'w', KeyT: 't', KeyB: 'b', KeyC: 'c', KeyU: 'u', KeyZ: 'z', KeyQ: 'q' }
     const nonAsciiLetter = !/^[a-z]$/i.test(event.key)
     const key = (nonAsciiLetter && codeKeys[event.code]) || (event.key.length === 1 ? event.key.toLowerCase() : event.key)
 
@@ -506,13 +513,74 @@ function App() {
     }
 
     const activateMenuItem = (item: HTMLElement | undefined) => {
-      if (!item) return
+      if (!item || (item as HTMLButtonElement).disabled) return
       const fileInput = item.querySelector<HTMLInputElement>('input[type="file"]')
       if (fileInput) fileInput.click()
       else item.click()
     }
 
-    if (themeMenuOpen && !(event.shiftKey && key === 'i')) {
+    if (paneContextMenu) {
+      if (key === 'Escape' || key === 'ArrowLeft' || (!event.shiftKey && key === 'h')) {
+        event.preventDefault()
+        event.stopPropagation()
+        setPaneContextMenu(null)
+        return
+      }
+      const menuItems = [...document.querySelectorAll<HTMLElement>('.pane-context-menu [role="menuitem"]:not(:disabled)')]
+      if (key === 'ArrowDown' || key === 'j' || key === 'ArrowUp' || key === 'k' || key === 'Home' || key === 'End') {
+        event.preventDefault()
+        event.stopPropagation()
+        stepMenuFocus(menuItems)
+        return
+      }
+      if (key === 'Enter' || key === ' ') {
+        event.preventDefault()
+        event.stopPropagation()
+        const active = document.activeElement as HTMLElement | null
+        activateMenuItem(active && menuItems.includes(active) ? active : menuItems[0])
+        return
+      }
+      if (!event.shiftKey && /^[1-9]$/.test(key)) {
+        event.preventDefault()
+        event.stopPropagation()
+        activateMenuItem(menuItems[Number(key) - 1])
+        return
+      }
+      if (!event.shiftKey) return
+    }
+
+    if (workspaceMenuOpen && !(event.shiftKey && (key === 'p' || key === 'i'))) {
+      if (key === 'Escape' || key === 'ArrowLeft' || (!event.shiftKey && key === 'h') || (event.shiftKey && key === 'w')) {
+        event.preventDefault()
+        event.stopPropagation()
+        setWorkspaceMenuOpen(false)
+        document.querySelector<HTMLElement>('.workspace-menu-trigger')?.focus()
+        return
+      }
+      const menuItems = [...document.querySelectorAll<HTMLElement>('.workspace-menu [role="menuitem"]')]
+      if (key === 'ArrowDown' || key === 'j' || key === 'ArrowUp' || key === 'k' || key === 'Home' || key === 'End') {
+        event.preventDefault()
+        event.stopPropagation()
+        stepMenuFocus(menuItems.filter((item) => !(item as HTMLButtonElement).disabled))
+        return
+      }
+      if (key === 'Enter' || key === ' ') {
+        event.preventDefault()
+        event.stopPropagation()
+        const active = document.activeElement as HTMLElement | null
+        activateMenuItem(active && menuItems.includes(active) ? active : menuItems[0])
+        return
+      }
+      if (!event.shiftKey && /^[1-9]$/.test(key)) {
+        event.preventDefault()
+        event.stopPropagation()
+        activateMenuItem(menuItems[Number(key) - 1])
+        return
+      }
+      if (!event.shiftKey) return
+    }
+
+    if (themeMenuOpen && !(event.shiftKey && (key === 'i' || key === 'w'))) {
       if (key === 'Escape' || key === 'ArrowLeft' || (!event.shiftKey && key === 'h') || (event.shiftKey && key === 'p')) {
         event.preventDefault()
         event.stopPropagation()
@@ -548,7 +616,7 @@ function App() {
       if (!event.shiftKey) return
     }
 
-    if (backupMenuOpen && !(event.shiftKey && key === 'p')) {
+    if (backupMenuOpen && !(event.shiftKey && (key === 'p' || key === 'w'))) {
       if (key === 'Escape' || key === 'ArrowLeft' || (!event.shiftKey && key === 'h') || (event.shiftKey && key === 'i')) {
         event.preventDefault()
         event.stopPropagation()
@@ -613,9 +681,11 @@ function App() {
     if (key === 'Escape') {
       ;(document.activeElement as HTMLElement | null)?.blur()
       setVimMode('normal')
+      setWorkspaceMenuOpen(false)
+      setPaneContextMenu(null)
       setThemeMenuOpen(false)
       setBackupMenuOpen(false)
-      setEditorMenuOpen(false)
+      editorHandlesRef.current.forEach((handle) => handle.closeMenus())
       setFolderMenuOpen(null)
       setKeybindHelp(false)
       clearBulkSelection()
@@ -627,13 +697,13 @@ function App() {
     if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
       if (key === 'f') { event.preventDefault(); cyclePaneFocus(); return }
       if (key === 'm') { event.preventDefault(); setVimMode((mode) => mode === 'normal' ? 'insert' : 'normal'); return }
-      if (key === 'w') { event.preventDefault(); cycleWorkspaceMode(); return }
+      if (key === 'w') { event.preventDefault(); setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setWorkspaceMenuOpen((value) => !value); return }
       if (key === 'h') { event.preventDefault(); setKeybindHelp(true); return }
-      if (key === 'p') { event.preventDefault(); setBackupMenuOpen(false); setThemeMenuOpen((value) => !value); return }
-      if (key === 'i') { event.preventDefault(); setThemeMenuOpen(false); setBackupMenuOpen((value) => !value); return }
+      if (key === 'p') { event.preventDefault(); setWorkspaceMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setThemeMenuOpen((value) => !value); return }
+      if (key === 'i') { event.preventDefault(); setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((value) => !value); return }
       if (key === 'n') { event.preventDefault(); createNote(); return }
-      if (key === 'a') { event.preventDefault(); setFolderFilter('All notes'); setPaneFocus('sidebar'); focusSidebarItem('All notes'); return }
-      if (key === 't') { event.preventDefault(); setFolderFilter('Trash'); setPaneFocus('sidebar'); focusSidebarItem('Trash'); return }
+      if (key === 'a') { event.preventDefault(); setFolderFilter('All notes'); focusPaneKind('sidebar'); focusSidebarItem('All notes'); return }
+      if (key === 't') { event.preventDefault(); setFolderFilter('Trash'); focusPaneKind('sidebar'); focusSidebarItem('Trash'); return }
       if (key === 'u') { event.preventDefault(); setShowHidden((value) => !value); return }
       if (key === 'd') { event.preventDefault(); addFolder(); return }
       if (key === 'r') { event.preventDefault(); setChangelogOpen((open) => !open); setMobileNav(false); return }
@@ -650,21 +720,41 @@ function App() {
         emptyTrash()
         return
       }
-      if (key === 's' && selected) {
+      if (key === 's' && activeEditorPaneId) {
         event.preventDefault()
-        setPaneFocus('editor')
-        statusStepperRef.current?.focus()
+        setFocusedPaneId(activeEditorPaneId)
+        editorHandlesRef.current.get(activeEditorPaneId)?.focusStatus()
         return
       }
     }
     if (!event.shiftKey && key === 'i' && vimMode === 'normal') {
       event.preventDefault()
       setVimMode('insert')
-      window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('.body-input')?.focus(), 0)
+      if (activeEditorPaneId) editorHandlesRef.current.get(activeEditorPaneId)?.focusBody()
       return
     }
     if (key === '/') { event.preventDefault(); searchInputRef.current?.focus(); return }
     if (key === 'n') { event.preventDefault(); createNote(); return }
+    if (key === '|' || key === '\\') {
+      event.preventDefault()
+      handleSplitPane(activeFocusedPaneId, 'row', 'editor')
+      return
+    }
+    if (!event.shiftKey && key === '-') {
+      event.preventDefault()
+      handleSplitPane(activeFocusedPaneId, 'column', 'editor')
+      return
+    }
+    if (!event.shiftKey && key === 'z') {
+      event.preventDefault()
+      handleToggleZoom(activeFocusedPaneId)
+      return
+    }
+    if (!event.shiftKey && key === 'q' && paneLeaves.length > 1) {
+      event.preventDefault()
+      handleClosePane(activeFocusedPaneId)
+      return
+    }
     if (paneFocus === 'sidebar') {
       const isFolderSelected = folderFilter !== 'All notes' && folderFilter !== 'Trash' && folders.includes(folderFilter)
       const hasChildren = isFolderSelected && folders.some((child) => child.startsWith(`${folderFilter}/`))
@@ -690,7 +780,7 @@ function App() {
       if (key === 'Enter') {
         event.preventDefault()
         if (hasChildren) toggleFolderExpanded(folderFilter)
-        else focusPane('list')
+        else focusPaneKind('list')
         return
       }
       if (key === 'm' && isFolderSelected) {
@@ -736,6 +826,9 @@ function App() {
           const parent = folderFilter.slice(0, folderFilter.lastIndexOf('/'))
           setFolderFilter(parent)
           focusSidebarItem(parent)
+        } else {
+          const currentIndex = paneLeaves.findIndex((leaf) => leaf.id === activeFocusedPaneId)
+          if (currentIndex > 0) focusPaneById(paneLeaves[currentIndex - 1].id)
         }
         return
       }
@@ -744,7 +837,9 @@ function App() {
         if (hasChildren && !isExpanded) {
           toggleFolderExpanded(folderFilter)
         } else {
-          focusPane('list')
+          const currentIndex = paneLeaves.findIndex((leaf) => leaf.id === activeFocusedPaneId)
+          const nextLeaf = paneLeaves[Math.min(paneLeaves.length - 1, currentIndex + 1)]
+          if (nextLeaf && nextLeaf.id !== activeFocusedPaneId) focusPaneById(nextLeaf.id)
         }
         return
       }
@@ -755,13 +850,21 @@ function App() {
       if (!filteredNotes.length) return
       const current = filteredNotes.findIndex((note) => note.id === selectedId)
       const next = filteredNotes[Math.max(0, Math.min(filteredNotes.length - 1, (current < 0 ? 0 : current) + direction))]
-      setSelectedId(next.id)
+      assignNoteToEditor(next.id)
       window.setTimeout(() => document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(next.id)}"]`)?.focus(), 0)
       return
     }
-    if (key === 'Enter' && selectedId) { event.preventDefault(); setShowPreview(false); window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('.body-input')?.focus(), 0); return }
-    if (key === 'e' && selectedId) { event.preventDefault(); setShowPreview(false); window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('.body-input')?.focus(), 0); return }
-    if (key === 'p' && selectedId) { event.preventDefault(); setShowPreview(true); return }
+    if ((key === 'Enter' || key === 'e') && selectedId) {
+      event.preventDefault()
+      assignNoteToEditor(selectedId, false)
+      if (activeEditorPaneId) editorHandlesRef.current.get(activeEditorPaneId)?.focusBody()
+      return
+    }
+    if (key === 'p' && selectedId) {
+      event.preventDefault()
+      assignNoteToEditor(selectedId, true)
+      return
+    }
     if (paneFocus === 'list' && (key === 'x' || key === ' ') && selectedId && filteredNoteIdSet.has(selectedId)) {
       event.preventDefault()
       toggleNoteSelected(selectedId)
@@ -780,26 +883,25 @@ function App() {
     }
     if (key === '[' || (event.shiftKey && event.key === 'ArrowLeft')) {
       event.preventDefault()
-      resizeFocusedPane(-PANE_RESIZE_STEP)
+      setPaneTree((current) => resizePane(current, activeFocusedPaneId, -PANE_RATIO_STEP))
       return
     }
     if (key === ']' || (event.shiftKey && event.key === 'ArrowRight')) {
       event.preventDefault()
-      resizeFocusedPane(PANE_RESIZE_STEP)
+      setPaneTree((current) => resizePane(current, activeFocusedPaneId, PANE_RATIO_STEP))
       return
     }
     if (key === '=') {
       event.preventDefault()
-      setLayout({ ...DEFAULT_LAYOUT })
+      handleResetLayout()
       return
     }
     if (key === 'h' || key === 'l' || key === 'ArrowLeft' || key === 'ArrowRight') {
       event.preventDefault()
-      const panes: ('sidebar' | 'list' | 'editor')[] = ['sidebar', 'list', 'editor']
-      const current = panes.indexOf(paneFocus)
+      const currentIndex = paneLeaves.findIndex((leaf) => leaf.id === activeFocusedPaneId)
       const movingLeft = key === 'h' || key === 'ArrowLeft'
-      const next = panes[Math.max(0, Math.min(panes.length - 1, current + (movingLeft ? -1 : 1)))]
-      focusPane(next)
+      const nextLeaf = paneLeaves[Math.max(0, Math.min(paneLeaves.length - 1, currentIndex + (movingLeft ? -1 : 1)))]
+      if (nextLeaf) focusPaneById(nextLeaf.id)
       return
     }
   }
@@ -809,51 +911,153 @@ function App() {
     return () => document.removeEventListener('keydown', handleGlobalKey, true)
   }, [])
 
-  function cycleWorkspaceMode() {
-    setWorkspaceMode((mode) => mode === 'horizontal' ? 'vertical' : mode === 'vertical' ? 'scroll' : 'horizontal')
-  }
-
-  function focusPane(pane: 'sidebar' | 'list' | 'editor') {
-    setPaneFocus(pane)
+  function focusPaneById(paneId: string, focusDom = true) {
+    const leaf = findLeaf(paneTree, paneId)
+    if (!leaf) return
+    setFocusedPaneId(paneId)
+    if (leaf.kind === 'editor') {
+      setLastEditorPaneId(paneId)
+      if (leaf.noteId) setSelectedId(leaf.noteId)
+    }
+    if (!focusDom) return
     window.setTimeout(() => {
-      const paneElement = document.querySelector<HTMLElement>(`[data-pane="${pane}"]`)
-      const target = pane === 'sidebar'
+      const paneElement = document.querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(paneId)}"]`)
+      const target = leaf.kind === 'sidebar'
         ? (folderFilter === 'All notes' || folderFilter === 'Trash'
             ? paneElement?.querySelector<HTMLElement>(`[data-nav-item="${folderFilter}"]`)
             : paneElement?.querySelector<HTMLElement>(`[data-folder-name="${CSS.escape(folderFilter)}"]`)) || paneElement?.querySelector<HTMLElement>('.nav-item')
-        : pane === 'list'
+        : leaf.kind === 'list'
           ? paneElement?.querySelector<HTMLElement>('.note-card')
-          : paneElement?.querySelector<HTMLElement>('.body-input, .title-input, .editor-toolbar select')
+          : paneElement?.querySelector<HTMLElement>('.body-input, .title-input')
       ;(target || paneElement)?.focus()
       ;(target || paneElement)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }, 0)
   }
 
+  function focusPaneKind(kind: PaneKind) {
+    const target = findFirstLeafByKind(paneTree, kind)
+    if (target) focusPaneById(target.id)
+  }
+
   function cyclePaneFocus() {
-    focusPane(paneFocus === 'sidebar' ? 'list' : paneFocus === 'list' ? 'editor' : 'sidebar')
+    if (!paneLeaves.length) return
+    const currentIndex = paneLeaves.findIndex((leaf) => leaf.id === activeFocusedPaneId)
+    const nextLeaf = paneLeaves[(currentIndex + 1) % paneLeaves.length]
+    if (nextLeaf) focusPaneById(nextLeaf.id)
   }
 
-  function resizeFocusedPane(delta: number) {
-    setLayout((current) => {
-      if (paneFocus === 'sidebar') {
-        return { ...current, sidebar: Math.min(420, Math.max(170, current.sidebar + delta)) }
-      }
-      if (paneFocus === 'list') {
-        return { ...current, list: Math.min(620, Math.max(260, current.list + delta)) }
-      }
-      return { ...current, list: Math.min(620, Math.max(260, current.list - delta)) }
-    })
+  function findNextUnopenedNoteId(excludePaneId?: string): string | undefined {
+    const openIds = new Set(
+      paneLeaves
+        .filter((leaf) => leaf.kind === 'editor' && leaf.id !== excludePaneId && leaf.noteId)
+        .map((leaf) => leaf.noteId as string),
+    )
+    const preferred = filteredNotes.find((note) => note.deletedAt === undefined && !openIds.has(note.id))
+    if (preferred) return preferred.id
+    return notes.find((note) => note.deletedAt === undefined && !openIds.has(note.id))?.id
   }
 
-  function startResize(panel: 'sidebar' | 'list', event: ReactPointerEvent<HTMLDivElement>) {
+  function handleSplitPane(targetId: string, direction: SplitDirection, kind: PaneKind = 'editor') {
+    const target = findLeaf(paneTree, targetId) ?? paneLeaves[0]
+    if (!target) return
+    const nextNoteId = kind === 'editor' ? findNextUnopenedNoteId() : undefined
+    const newLeaf: PaneLeaf = {
+      type: 'leaf',
+      id: `pane-${crypto.randomUUID()}`,
+      kind,
+      noteId: nextNoteId,
+    }
+    setPaneTree((current) => splitPane(current, target.id, direction, newLeaf))
+    setZoomedPaneId(null)
+    setFocusedPaneId(newLeaf.id)
+    if (kind === 'editor') {
+      setLastEditorPaneId(newLeaf.id)
+      if (nextNoteId) setSelectedId(nextNoteId)
+    }
+    setWorkspaceMenuOpen(false)
+    setPaneContextMenu(null)
+  }
+
+  function handleClosePane(targetId: string) {
+    if (paneLeaves.length <= 1) return
+    const targetIndex = paneLeaves.findIndex((leaf) => leaf.id === targetId)
+    const nextTree = closePane(paneTree, targetId)
+    const remaining = listLeaves(nextTree)
+    setPaneTree(nextTree)
+    if (zoomedPaneId === targetId) setZoomedPaneId(null)
+    if (activeFocusedPaneId === targetId && remaining.length) {
+      const nextLeaf = remaining[Math.max(0, Math.min(remaining.length - 1, targetIndex - 1))]
+      setFocusedPaneId(nextLeaf.id)
+      if (nextLeaf.kind === 'editor') {
+        setLastEditorPaneId(nextLeaf.id)
+        if (nextLeaf.noteId) setSelectedId(nextLeaf.noteId)
+      }
+    }
+    setWorkspaceMenuOpen(false)
+    setPaneContextMenu(null)
+  }
+
+  function handleSwapPanes(idA: string, idB: string) {
+    if (idA === idB) return
+    setPaneTree((current) => swapPanes(current, idA, idB))
+    setZoomedPaneId(null)
+    setWorkspaceMenuOpen(false)
+    setPaneContextMenu(null)
+  }
+
+  function handleToggleZoom(targetId: string) {
+    setZoomedPaneId((current) => current === targetId ? null : targetId)
+    setFocusedPaneId(targetId)
+    setWorkspaceMenuOpen(false)
+    setPaneContextMenu(null)
+  }
+
+  function handleSwitchPaneKind(targetId: string, kind: PaneKind) {
+    const nextNoteId = kind === 'editor' ? findNextUnopenedNoteId(targetId) : undefined
+    setPaneTree((current) => setPaneKind(current, targetId, kind, nextNoteId))
+    if (kind === 'editor') {
+      setLastEditorPaneId(targetId)
+      if (nextNoteId) setSelectedId(nextNoteId)
+    }
+    setFocusedPaneId(targetId)
+    setPaneContextMenu(null)
+  }
+
+  function handleResetLayout() {
+    const fallbackNoteId = selectedId || notes.find((note) => note.deletedAt === undefined)?.id || ''
+    setPaneTree(createDefaultPaneTree(fallbackNoteId))
+    setZoomedPaneId(null)
+    setFocusedPaneId('pane-list')
+    setLastEditorPaneId('pane-editor')
+    setWorkspaceMenuOpen(false)
+    setPaneContextMenu(null)
+  }
+
+  function handlePaneContextMenu(event: ReactMouseEvent<HTMLElement>, paneId: string) {
+    if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]')) return
     event.preventDefault()
-    const startX = event.clientX
-    const startWidth = layout[panel]
+    event.stopPropagation()
+    setWorkspaceMenuOpen(false)
+    setThemeMenuOpen(false)
+    setBackupMenuOpen(false)
+    setFolderMenuOpen(null)
+    const x = Math.max(8, Math.min(event.clientX, window.innerWidth - 220))
+    const y = Math.max(8, Math.min(event.clientY, window.innerHeight - 250))
+    setPaneContextMenu({ paneId, x, y })
+  }
+
+  function startSplitResize(splitId: string, direction: SplitDirection, initialRatio: number, event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault()
+    const splitElement = event.currentTarget.parentElement
+    if (!splitElement) return
+    const rect = splitElement.getBoundingClientRect()
+    const totalSize = direction === 'row' ? rect.width : rect.height
+    if (totalSize <= 0) return
+    const startPos = direction === 'row' ? event.clientX : event.clientY
     const onMove = (moveEvent: PointerEvent) => {
-      const delta = moveEvent.clientX - startX
-      const min = panel === 'sidebar' ? 170 : 260
-      const max = panel === 'sidebar' ? 420 : 620
-      setLayout((current) => ({ ...current, [panel]: Math.min(max, Math.max(min, startWidth + delta)) }))
+      const currentPos = direction === 'row' ? moveEvent.clientX : moveEvent.clientY
+      const nextRatio = initialRatio + (currentPos - startPos) / totalSize
+      setPaneTree((current) => resizeSplit(current, splitId, nextRatio))
     }
     const onUp = () => {
       window.removeEventListener('pointermove', onMove)
@@ -865,29 +1069,63 @@ function App() {
     window.addEventListener('pointerup', onUp)
   }
 
-  function commitTags(value = tagsDraft) {
-    const tags = normalizeTags(value)
-    updateSelected({ tags })
-    setTagsDraft(tags.join(', '))
+  function assignNoteToEditor(noteId: string, preview?: boolean, targetPaneId?: string) {
+    setSelectedId(noteId)
+    const existingPane = paneLeaves.find((leaf) => leaf.kind === 'editor' && leaf.noteId === noteId)
+    if (existingPane && (!targetPaneId || existingPane.id === targetPaneId)) {
+      setFocusedPaneId(existingPane.id)
+      setLastEditorPaneId(existingPane.id)
+      if (preview !== undefined) editorHandlesRef.current.get(existingPane.id)?.setPreview(preview)
+      return
+    }
+    const destinationPaneId = targetPaneId || activeEditorPaneId
+    if (destinationPaneId) {
+      setPaneTree((current) => setPaneNote(current, destinationPaneId, noteId))
+      setLastEditorPaneId(destinationPaneId)
+      if (targetPaneId) setFocusedPaneId(destinationPaneId)
+      if (preview !== undefined) editorHandlesRef.current.get(destinationPaneId)?.setPreview(preview)
+      return
+    }
+    const target = findLeaf(paneTree, activeFocusedPaneId) ?? paneLeaves[0]
+    if (!target) return
+    const newLeaf: PaneLeaf = { type: 'leaf', id: `pane-${crypto.randomUUID()}`, kind: 'editor', noteId }
+    setPaneTree((current) => splitPane(current, target.id, 'row', newLeaf))
+    setZoomedPaneId(null)
+    setLastEditorPaneId(newLeaf.id)
+    if (preview !== undefined) {
+      window.setTimeout(() => editorHandlesRef.current.get(newLeaf.id)?.setPreview(preview), 0)
+    }
   }
 
-  function updateSelected(patch: Partial<Note>) {
-    if (!selected) return
-    setNotes((all) => all.map((note) => note.id === selected.id ? { ...note, ...patch, updatedAt: Date.now() } : note))
+  function replaceDeletedNotesInEditors(deletedIds: Set<string>, replacementId: string) {
+    setPaneTree((current) => {
+      const leaves = listLeaves(current)
+      const openIds = new Set(
+        leaves
+          .filter((leaf) => leaf.kind === 'editor' && leaf.noteId && !deletedIds.has(leaf.noteId))
+          .map((leaf) => leaf.noteId as string),
+      )
+      let next = current
+      for (const leaf of leaves) {
+        if (leaf.kind === 'editor' && leaf.noteId && deletedIds.has(leaf.noteId)) {
+          const nextId = replacementId && !openIds.has(replacementId) ? replacementId : undefined
+          if (nextId) openIds.add(nextId)
+          next = setPaneNote(next, leaf.id, nextId)
+        }
+      }
+      return next
+    })
   }
 
-  function stepSelectedStatus(direction: -1 | 1) {
-    if (!selected) return
-    const index = NOTE_STATUSES.indexOf(selected.status)
-    const next = NOTE_STATUSES[(index + direction + NOTE_STATUSES.length) % NOTE_STATUSES.length]
-    updateSelected({ status: next })
+  function updateNoteById(noteId: string, patch: Partial<Note>) {
+    setNotes((all) => all.map((note) => note.id === noteId ? { ...note, ...patch, updatedAt: Date.now() } : note))
   }
 
-  function createNote(targetFolder?: string) {
+  function createNote(targetFolder?: string, targetPaneId?: string) {
     const id = crypto.randomUUID()
     const note: Note = { id, title: 'Untitled note', body: '', folder: targetFolder || (folderFilter === 'All notes' || folderFilter === 'Trash' ? 'Inbox' : folderFilter), tags: [], status: 'active', createdAt: Date.now(), updatedAt: Date.now(), order: Date.now() }
     setNotes((all) => [note, ...all])
-    setSelectedId(id)
+    assignNoteToEditor(id, false, targetPaneId)
     setMobileNav(false)
   }
 
@@ -1035,14 +1273,12 @@ function App() {
       message: `“${note.title || 'Untitled note'}” can be restored from Trash until permanently deleted.`,
       confirmLabel: 'Move to Trash',
       onConfirm: () => {
+        const replacementId = notes.find((item) => item.id !== noteId && item.deletedAt === undefined)?.id ?? ''
         setNotes((all) => moveNoteToTrash(all, noteId))
-        if (selectedId === noteId) setSelectedId(notes.find((item) => item.id !== noteId && item.deletedAt === undefined)?.id ?? '')
+        if (selectedId === noteId) setSelectedId(replacementId)
+        replaceDeletedNotesInEditors(new Set([noteId]), replacementId)
       },
     })
-  }
-
-  function deleteSelected() {
-    if (selected) requestDeleteNote(selected.id)
   }
 
   function restoreFromTrash(noteId: string) {
@@ -1064,6 +1300,7 @@ function App() {
       onConfirm: () => {
         setNotes((all) => permanentlyDeleteNote(all, noteId))
         if (selectedId === noteId) setSelectedId('')
+        replaceDeletedNotesInEditors(new Set([noteId]), '')
       },
     })
   }
@@ -1076,8 +1313,10 @@ function App() {
       message: `Permanently delete all ${count} trashed note${count === 1 ? '' : 's'}? This cannot be undone.`,
       confirmLabel: 'Empty Trash',
       onConfirm: () => {
+        const trashedIds = new Set(notes.filter((note) => note.deletedAt !== undefined).map((note) => note.id))
         setNotes((all) => all.filter((note) => note.deletedAt === undefined))
         if (selected?.deletedAt !== undefined) setSelectedId('')
+        replaceDeletedNotesInEditors(trashedIds, '')
       },
     })
   }
@@ -1112,10 +1351,10 @@ function App() {
       confirmLabel: 'Move to Trash',
       onConfirm: () => {
         const idSet = new Set(ids)
+        const replacementId = notes.find((item) => !idSet.has(item.id) && item.deletedAt === undefined)?.id ?? ''
         setNotes((all) => moveNotesToTrash(all, ids))
-        if (idSet.has(selectedId)) {
-          setSelectedId(notes.find((item) => !idSet.has(item.id) && item.deletedAt === undefined)?.id ?? '')
-        }
+        if (idSet.has(selectedId)) setSelectedId(replacementId)
+        replaceDeletedNotesInEditors(idSet, replacementId)
         clearBulkSelection()
       },
     })
@@ -1133,6 +1372,7 @@ function App() {
         const idSet = new Set(ids)
         setNotes((all) => permanentlyDeleteNotes(all, ids))
         if (idSet.has(selectedId)) setSelectedId('')
+        replaceDeletedNotesInEditors(idSet, '')
         clearBulkSelection()
       },
     })
@@ -1151,8 +1391,7 @@ function App() {
   function openNote(noteId: string, preview = false) {
     ;(document.activeElement as HTMLElement | null)?.blur()
     setVimMode('normal')
-    setSelectedId(noteId)
-    setShowPreview(preview)
+    assignNoteToEditor(noteId, preview)
     setMobileNav(false)
   }
 
@@ -1278,7 +1517,7 @@ function App() {
       })
       setNotes((all) => [...unique, ...all])
       setFolders((all) => [...new Set([...all, ...unique.flatMap((note) => note.folder.split('/').map((_, index, parts) => parts.slice(0, index + 1).join('/')))])])
-      setSelectedId(unique[0].id)
+      assignNoteToEditor(unique[0].id)
       setFolderFilter(unique[0].folder)
     } catch (error) {
       alert(`Could not import Markdown: ${error instanceof Error ? error.message : 'Invalid file.'}`)
@@ -1302,12 +1541,13 @@ function App() {
           downloadBackup({ version: 1, exportedAt: new Date().toISOString(), notes, folders })
           setNotes(validated.notes)
           setFolders(validated.folders)
-          setSelectedId(validated.notes[0]?.id ?? '')
+          if (validated.notes[0]?.id) assignNoteToEditor(validated.notes[0].id)
+          else setSelectedId('')
         } else {
           const merged = mergeNotes(notes, validated.notes)
           setNotes(merged)
           setFolders((current) => [...new Set([...current, ...validated.folders])])
-          if (!selectedId && merged.length) setSelectedId(merged[0].id)
+          if (!selectedId && merged.length) assignNoteToEditor(merged[0].id)
         }
       } catch (error) {
         alert(`Could not import backup: ${error instanceof Error ? error.message : 'Invalid backup file.'}`)
@@ -1317,6 +1557,144 @@ function App() {
     event.target.value = ''
   }
 
+  const nextSwapLeaf = paneLeaves.length > 1
+    ? paneLeaves[(paneLeaves.findIndex((leaf) => leaf.id === activeFocusedPaneId) + 1) % paneLeaves.length]
+    : null
+
+  type WorkspaceMenuItem = {
+    key: string
+    label: string
+    ariaLabel: string
+    danger?: boolean
+    disabled?: boolean
+    onSelect: () => void
+  }
+
+  const workspaceMenuItems: WorkspaceMenuItem[] = [
+    { key: 'split-right', label: '[split right]', ariaLabel: 'Split right', onSelect: () => handleSplitPane(activeFocusedPaneId, 'row', 'editor') },
+    { key: 'split-down', label: '[split down]', ariaLabel: 'Split down', onSelect: () => handleSplitPane(activeFocusedPaneId, 'column', 'editor') },
+    { key: 'zoom', label: activeZoomedLeaf?.id === activeFocusedPaneId ? '[unzoom pane]' : '[zoom pane]', ariaLabel: activeZoomedLeaf?.id === activeFocusedPaneId ? 'Unzoom pane' : 'Zoom pane', onSelect: () => handleToggleZoom(activeFocusedPaneId) },
+    { key: 'swap', label: '[swap pane]', ariaLabel: 'Swap pane', disabled: !nextSwapLeaf, onSelect: () => { if (nextSwapLeaf) handleSwapPanes(activeFocusedPaneId, nextSwapLeaf.id) } },
+    { key: 'close', label: '[close pane]', ariaLabel: 'Close pane', danger: true, disabled: paneLeaves.length <= 1, onSelect: () => handleClosePane(activeFocusedPaneId) },
+    ...(!hasSidebarPane ? [{ key: 'open-folders', label: '[open folders]', ariaLabel: 'Open folders pane', onSelect: () => handleSplitPane(activeFocusedPaneId, 'row', 'sidebar') }] : []),
+    ...(!hasListPane ? [{ key: 'open-notes', label: '[open notes]', ariaLabel: 'Open notes pane', onSelect: () => handleSplitPane(activeFocusedPaneId, 'row', 'list') }] : []),
+    { key: 'reset', label: '[reset layout]', ariaLabel: 'Reset layout', onSelect: handleResetLayout },
+  ]
+
+  const contextMenuLeaf = paneContextMenu ? findLeaf(paneTree, paneContextMenu.paneId) : null
+  const contextMenuItems: WorkspaceMenuItem[] = contextMenuLeaf ? [
+    { key: 'ctx-split-right', label: '[split right]', ariaLabel: 'Split right', onSelect: () => handleSplitPane(contextMenuLeaf.id, 'row', 'editor') },
+    { key: 'ctx-split-down', label: '[split down]', ariaLabel: 'Split down', onSelect: () => handleSplitPane(contextMenuLeaf.id, 'column', 'editor') },
+    ...(contextMenuLeaf.id !== activeFocusedPaneId ? [{ key: 'ctx-swap', label: '[swap with focused]', ariaLabel: 'Swap with focused pane', onSelect: () => handleSwapPanes(contextMenuLeaf.id, activeFocusedPaneId) }] : []),
+    { key: 'ctx-zoom', label: activeZoomedLeaf?.id === contextMenuLeaf.id ? '[unzoom pane]' : '[zoom pane]', ariaLabel: activeZoomedLeaf?.id === contextMenuLeaf.id ? 'Unzoom pane' : 'Zoom pane', onSelect: () => handleToggleZoom(contextMenuLeaf.id) },
+    ...(contextMenuLeaf.kind !== 'sidebar' && !hasSidebarPane ? [{ key: 'ctx-to-folders', label: '[switch to folders]', ariaLabel: 'Switch pane to folders', onSelect: () => handleSwitchPaneKind(contextMenuLeaf.id, 'sidebar') }] : []),
+    ...(contextMenuLeaf.kind !== 'list' && !hasListPane ? [{ key: 'ctx-to-notes', label: '[switch to notes]', ariaLabel: 'Switch pane to notes', onSelect: () => handleSwitchPaneKind(contextMenuLeaf.id, 'list') }] : []),
+    ...(contextMenuLeaf.kind !== 'editor' ? [{ key: 'ctx-to-editor', label: '[switch to editor]', ariaLabel: 'Switch pane to editor', onSelect: () => handleSwitchPaneKind(contextMenuLeaf.id, 'editor') }] : []),
+    { key: 'ctx-close', label: '[close pane]', ariaLabel: 'Close pane', danger: true, disabled: paneLeaves.length <= 1, onSelect: () => handleClosePane(contextMenuLeaf.id) },
+  ] : []
+
+  function renderSidebarPane(paneId: string) {
+    return (
+      <aside
+        className={`sidebar ${mobileNav ? 'open' : ''} ${activeFocusedPaneId === paneId ? 'pane-focused' : ''}`}
+        data-pane="sidebar"
+        data-pane-id={paneId}
+        tabIndex={-1}
+        onFocus={() => focusPaneById(paneId, false)}
+        onMouseDown={() => focusPaneById(paneId, false)}
+        onContextMenu={(event) => handlePaneContextMenu(event, paneId)}
+      >
+        <button data-nav-item="All notes" className={`nav-item ${folderFilter === 'All notes' ? 'selected' : ''}`} aria-label="All notes" onClick={() => { setVimMode('normal'); setFolderFilter('All notes'); setMobileNav(false) }}><span>{renderMnemonicLabel('all notes')}</span><b>{notes.filter((note) => note.deletedAt === undefined).length}</b></button>
+        <button data-nav-item="Trash" className={`nav-item ${folderFilter === 'Trash' ? 'selected' : ''}`} aria-label="Trash" onClick={() => { setVimMode('normal'); setFolderFilter('Trash'); setMobileNav(false) }}><span>{renderMnemonicLabel('trash')}</span><b>{notes.filter((note) => note.deletedAt !== undefined).length}</b></button>
+        <div className="sidebar-section"><div className="folder-heading"><span>FOLDERS</span><span className="folder-tools"><button className={`mini-button hidden-toggle ${showHidden ? 'active' : ''}`} data-tooltip={showHidden ? 'Hide hidden menus (Shift+U)' : 'Show hidden menus (Shift+U)'} onClick={() => setShowHidden((value) => !value)} aria-label={showHidden ? 'Hide hidden sidebar menus' : 'Show hidden sidebar menus'}>{renderMnemonicLabel('unhide')}</button><button className="mini-button" data-tooltip="Create folder (Shift+D / a)" onClick={() => addFolder()} aria-label="Add folder">{renderMnemonicLabel('dir')}</button></span></div>
+          {visibleFolders.map((folder) => { const parts = folder.split('/'); const depth = parts.length - 1; const hasChildren = folders.some((child) => child.startsWith(`${folder}/`)); const isExpanded = expandedFolders.includes(folder) || Boolean(query.trim() && visibleFolders.some((child) => child.startsWith(`${folder}/`))); return <div key={folder} className={`folder-row ${folderDropTarget?.name === folder ? `drop-${folderDropTarget.position}` : ''}`} style={{ '--folder-depth': depth } as CSSProperties}>{visibleFolders.some((child) => child.startsWith(`${folder}/`)) && <span className="folder-tree-parent-stem" aria-hidden="true" />}<button data-folder-name={folder} aria-expanded={hasChildren ? isExpanded : undefined} draggable onPointerDown={(event) => { if (event.pointerType !== 'mouse' && draggedNoteId) event.preventDefault() }} onDragStart={() => setDraggedFolder(folder)} onDragOver={(event) => { event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setFolderDropTarget({ name: folder, position }) }} onDragLeave={() => setFolderDropTarget(null)} onDrop={() => { if (draggedNoteId) moveNoteToFolder(draggedNoteId, folder); else reorderFolder(folder, folderDropTarget?.position) }} onDragEnd={() => { setDraggedFolder(null); setDraggedNoteId(null); setFolderDropTarget(null) }} className={`nav-item folder-depth-${folder.split('/').length - 1} ${folderFilter === folder ? 'selected' : ''}`} onClick={() => { setVimMode('normal'); setFolderFilter(folder); setMobileNav(false); if (hasChildren) toggleFolderExpanded(folder) }}><span className="folder-tree-gutter" aria-hidden="true">{Array.from({ length: depth }, (_, level) => { const last = level === depth - 1; const branch = last ? folder : parts.slice(0, level + 2).join('/'); const continues = hasFollowingFolderSibling(visibleFolders, branch); if (!last && !continues) return <span className="folder-tree-column empty" key={level} />; const path = last ? (continues ? 'M 7 0 V 36 M 7 18 H 18' : 'M 7 0 V 18 H 18') : 'M 7 0 V 36'; return <svg className="folder-tree-segment" key={level} viewBox="0 0 18 36" preserveAspectRatio="none"><path d={path} /></svg> })}</span><span className="folder-icon" aria-hidden="true"></span> <span className="folder-label">{highlightMatches(folder.split('/').pop() || folder, query)}</span><span className="tree-chevron" onClick={(event) => { event.stopPropagation(); if (hasChildren) toggleFolderExpanded(folder) }}>{hasChildren ? (isExpanded ? '⌄' : '›') : ''}</span><b>{notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length || ''}</b></button><div className="folder-actions"><button className="kebab-button" data-tooltip="Folder actions (m)" aria-label={`Open actions for ${folder}`} aria-expanded={folderMenuOpen === folder} onClick={(event) => { event.stopPropagation(); setFolderFilter(folder); setFolderMenuOpen((open) => open === folder ? null : folder) }}>{renderMnemonicLabel('menu')}</button>{folderMenuOpen === folder && <div className="action-menu folder-menu" role="menu" aria-label={`Folder actions for ${folder}`}><button role="menuitem" aria-label="Create sub-folder" onClick={() => { addFolder(folder); setFolderMenuOpen(null) }}><span>[create sub-folder]</span><kbd>s</kbd></button><button role="menuitem" aria-label="Create note here" onClick={() => { createNote(folder); setFolderMenuOpen(null) }}><span>[create note here]</span><kbd>n</kbd></button>{folder !== 'Inbox' && <><button role="menuitem" aria-label={hiddenFolders.includes(folder) ? 'Show in sidebar' : 'Hide from sidebar'} onClick={() => { toggleFolderHidden(folder); setFolderMenuOpen(null) }}><span>{hiddenFolders.includes(folder) ? '[show in sidebar]' : '[hide from sidebar]'}</span><kbd>v</kbd></button><button role="menuitem" aria-label="Rename folder" onClick={() => { renameFolder(folder); setFolderMenuOpen(null) }}><span>[rename folder]</span><kbd>r</kbd></button><button role="menuitem" className="danger" aria-label="Delete folder" onClick={() => { deleteFolder(folder); setFolderMenuOpen(null) }}><span>[delete folder]</span><kbd>d</kbd></button></>}</div>}</div></div>})}
+          {query.trim() && !visibleFolders.length && <p className="empty-folders">No matching folders.</p>}
+        </div>
+        <div className="sidebar-foot"><button className="changelog-link" data-tooltip={changelogOpen ? 'Back to notes (Shift+R / Esc)' : 'Release notes (Shift+R)'} aria-label={changelogOpen ? 'Back to notes' : 'Open changelog'} onClick={() => { setChangelogOpen((open) => !open); setMobileNav(false) }}><span>{changelogOpen ? renderMnemonicLabel('return') : renderMnemonicLabel('releases')}</span><span>v{APP_VERSION}</span></button><span className="copyright">© {new Date().getFullYear()} syntaxboybe</span></div>
+      </aside>
+    )
+  }
+
+  function renderListPane(paneId: string) {
+    return (
+      <section
+        className={`note-list ${activeFocusedPaneId === paneId ? 'pane-focused' : ''}`}
+        data-pane="list"
+        data-pane-id={paneId}
+        tabIndex={-1}
+        onFocus={() => focusPaneById(paneId, false)}
+        onMouseDown={() => focusPaneById(paneId, false)}
+        onContextMenu={(event) => handlePaneContextMenu(event, paneId)}
+      >
+        <div className="list-heading"><div><p>{folderFilter}</p><span>{filteredNotes.length} note{filteredNotes.length === 1 ? '' : 's'}</span></div><div className="list-actions">{folderFilter === 'Trash' && <button className="text-button" data-tooltip="Empty Trash (Shift+E)" aria-label="Empty Trash" onClick={emptyTrash} disabled={!filteredNotes.length}>{renderMnemonicLabel('empty trash')}</button>}<button className={bulkSelecting ? 'active' : ''} data-tooltip="Bulk select notes (Shift+C / x)" aria-label="Select notes" onClick={() => { if (bulkSelecting) clearBulkSelection(); else setBulkState({ scope: folderFilter, active: true, ids: [] }) }} disabled={!filteredNotes.length && !bulkSelecting}>{renderMnemonicLabel('check')}</button><button className={viewMode === 'list' ? 'active' : ''} data-tooltip="List view (Shift+L)" aria-label="List view" onClick={() => setViewMode('list')}>{renderMnemonicLabel('list')}</button><button className={viewMode === 'kanban' ? 'active' : ''} data-tooltip="Board view (Shift+B)" aria-label="Board view" onClick={() => setViewMode('kanban')}>{renderMnemonicLabel('board')}</button><button className="icon-button" data-tooltip="New note (Shift+N)" onClick={() => createNote()} aria-label="Create note">{renderMnemonicLabel('new')}</button></div></div>
+        {bulkSelecting && <div className="bulk-bar" role="region" aria-label="Bulk note actions"><span>{activeSelectedIds.length} selected</span><div className="bulk-actions"><button type="button" aria-label={allFilteredSelected ? 'Deselect all notes' : 'Select all notes'} onClick={toggleSelectAllFiltered} disabled={!filteredNotes.length}>{allFilteredSelected ? '[deselect all]' : '[select all]'}</button>{folderFilter === 'Trash' ? <><button type="button" aria-label="Restore selected notes" onClick={bulkRestoreFromTrash} disabled={!activeSelectedIds.length}>[restore]</button><button type="button" className="danger" aria-label="Delete selected notes permanently" onClick={requestBulkPermanentDelete} disabled={!activeSelectedIds.length}>[delete]</button></> : <button type="button" className="danger" aria-label="Move selected notes to Trash" onClick={requestBulkTrash} disabled={!activeSelectedIds.length}>[trash]</button>}<button type="button" aria-label="Exit bulk selection" onClick={clearBulkSelection}>[done]</button></div></div>}
+        {viewMode === 'list' ? <div className="notes">{filteredNotes.map((note) => { const isBulkSelected = activeSelectedIds.includes(note.id); return <article key={note.id} data-note-id={note.id} draggable onPointerDown={(event) => startTouchNoteDrag(note.id, event)} onDragStart={(event) => startNoteDrag(event, note)} onDragOver={(event) => { event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setNoteDropTarget({ id: note.id, position }) }} onDragLeave={() => setNoteDropTarget(null)} onDrop={() => reorderNote(note.id, noteDropTarget?.position)} onDragEnd={() => { setDraggedNoteId(null); setNoteDropTarget(null) }} className={`note-card ${note.id === selectedId ? 'selected' : ''} ${isBulkSelected ? 'bulk-selected' : ''} ${note.hidden ? 'hidden-note' : ''} ${noteDropTarget?.id === note.id ? `drop-${noteDropTarget.position}` : ''}`} onClick={(event) => { if (bulkSelecting || event.shiftKey || event.ctrlKey || event.metaKey) { toggleNoteSelected(note.id); assignNoteToEditor(note.id) } else { openNote(note.id) } }} tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter') openNote(note.id) }}>
+          <div className="note-card-row">{bulkSelecting && <button type="button" className={`bulk-checkbox ${isBulkSelected ? 'checked' : ''}`} aria-label={isBulkSelected ? `Deselect ${note.title || 'Untitled note'}` : `Select ${note.title || 'Untitled note'}`} aria-pressed={isBulkSelected} onClick={(event) => { event.stopPropagation(); toggleNoteSelected(note.id) }}>{isBulkSelected ? '[x]' : '[ ]'}</button>}<strong>{highlightMatches(note.title || 'Untitled note', query)}</strong><time>{formatDate(note.updatedAt)}</time><div className="note-card-actions">{folderFilter === 'Trash' ? <><button data-tooltip="Restore note" aria-label="Restore note" onClick={(event) => { event.stopPropagation(); restoreFromTrash(note.id) }}>[restore]</button><button className="delete-note-action" data-tooltip="Delete permanently" aria-label="Delete permanently" onClick={(event) => { event.stopPropagation(); permanentlyDelete(note.id) }}>[delete]</button></> : <><button data-tooltip="Preview" aria-label="Preview" onClick={(event) => { event.stopPropagation(); openNote(note.id, true) }}>[preview]</button><button data-tooltip="Edit" aria-label="Edit" onClick={(event) => { event.stopPropagation(); openNote(note.id) }}>[edit]</button><button className="delete-note-action" data-tooltip="Move to Trash" aria-label="Move to Trash" onClick={(event) => { event.stopPropagation(); requestDeleteNote(note.id) }}>[delete]</button></>}</div></div><p>{highlightMatches(plainPreview(note.body) || 'Empty note', query)}</p><div className="note-meta">{note.tags.map((tag) => <span key={tag}>{highlightMatches(`#${tag}`, query)}</span>)}<i className={note.status} /></div>
+        </article> })}{!filteredNotes.length && <div className="empty-list">No notes found.<button aria-label="Create one" onClick={() => createNote()}>[create one]</button></div>}</div> : <div className="kanban-wrap">{draggedNoteId && <div className={`kanban-drag-status ${kanbanDropTarget ? 'active' : ''}`} role="status" aria-label="Kanban drag target">{kanbanDropTarget ? <>move to <strong>{formatStatusLabel(kanbanDropTarget.status)}</strong>{kanbanDropTarget.noteId && (() => { const targetNote = filteredNotes.find((item) => item.id === kanbanDropTarget.noteId); return targetNote ? <span> · {kanbanDropTarget.position} “{targetNote.title || 'Untitled note'}”</span> : null })()}</> : 'drag over a board column to choose destination'}</div>}<div className="kanban-board">{(['active', 'in-progress', 'done', 'archived'] as NoteStatus[]).map((status) => { const columnNotes = filteredNotes.filter((note) => note.status === status); const isTargetColumn = kanbanDropTarget?.status === status; return <section className={`kanban-column ${isTargetColumn ? 'drop-active' : ''} ${draggedNoteId ? 'drop-ready' : ''}`} key={status} data-status={status} onDragOver={(event) => { event.preventDefault(); if (draggedNoteId) setKanbanDropTarget({ status }) }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setKanbanDropTarget((current) => current?.status === status ? null : current) }} onDrop={(event) => { event.preventDefault(); if (draggedNoteId) dropNoteOnKanban(draggedNoteId, status, isTargetColumn ? kanbanDropTarget?.noteId : undefined, isTargetColumn ? kanbanDropTarget?.position : undefined) }}><header><span>{formatStatusLabel(status)}</span>{isTargetColumn && <span className="kanban-drop-badge">[drop here]</span>}<b>{columnNotes.length}</b></header><div className="kanban-cards">{columnNotes.map((note) => { const isCardTarget = isTargetColumn && kanbanDropTarget?.noteId === note.id; return <button key={note.id} data-kanban-note-id={note.id} data-kanban-status={status} aria-hidden={note.hidden || undefined} className={`kanban-card ${note.id === selectedId ? 'selected' : ''} ${draggedNoteId === note.id ? 'dragging' : ''} ${isCardTarget ? `drop-${kanbanDropTarget.position}` : ''}`} draggable onPointerDown={(event) => startTouchNoteDrag(note.id, event)} onDragStart={(event) => startNoteDrag(event, note)} onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); if (!draggedNoteId) return; if (note.id === draggedNoteId) { setKanbanDropTarget({ status }); return } const rect = event.currentTarget.getBoundingClientRect(); const position: 'before' | 'after' = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'; setKanbanDropTarget({ status, noteId: note.id, position }) }} onDragEnd={() => { setDraggedNoteId(null); setKanbanDropTarget(null) }} onClick={() => { assignNoteToEditor(note.id); setMobileNav(false) }}><strong>{highlightMatches(note.title || 'Untitled note', query)}</strong><p>{highlightMatches(plainPreview(note.body) || 'Empty note', query)}</p><small>{note.tags.map((tag) => `#${tag}`).join(' ') || 'no tags'}</small></button> })}{isTargetColumn && !kanbanDropTarget?.noteId && <div className="kanban-drop-slot" aria-hidden="true">drop into {formatStatusLabel(status)}</div>}</div></section> })}</div></div>}
+      </section>
+    )
+  }
+
+  function renderLeafPane(leaf: PaneLeaf) {
+    if (leaf.kind === 'sidebar') return renderSidebarPane(leaf.id)
+    if (leaf.kind === 'list') return renderListPane(leaf.id)
+    const paneNote = leaf.noteId ? notes.find((note) => note.id === leaf.noteId) : undefined
+    return (
+      <EditorPane
+        key={leaf.id}
+        paneId={leaf.id}
+        note={paneNote}
+        isFocused={activeFocusedPaneId === leaf.id}
+        saveState={saveState}
+        formatDate={formatDate}
+        formatStatusLabel={formatStatusLabel}
+        highlightMatches={highlightMatches}
+        onFocusPane={(id) => focusPaneById(id, false)}
+        onEnterInsertMode={() => setVimMode('insert')}
+        onEnterNormalMode={() => setVimMode('normal')}
+        onUpdateNote={updateNoteById}
+        onDeleteNote={requestDeleteNote}
+        onToggleNoteHidden={toggleNoteHidden}
+        onExportMarkdown={exportMarkdownNote}
+        onCreateNote={() => createNote(undefined, leaf.id)}
+        onRetrySave={() => { const result = persistNotes(localStorage, STORAGE_KEY, notes); setSaveState(result.ok ? 'saved' : 'error') }}
+        onContextMenu={handlePaneContextMenu}
+        registerHandle={registerEditorHandle}
+      />
+    )
+  }
+
+  function renderPaneNode(node: PaneNode): ReactNode {
+    if (node.type === 'leaf') return renderLeafPane(node)
+    const isRow = node.direction === 'row'
+    return (
+      <div className={`pane-split pane-split-${node.direction}`} key={node.id} data-split-id={node.id}>
+        <div className="pane-branch" style={{ flexGrow: node.ratio }}>{renderPaneNode(node.first)}</div>
+        <div
+          className={`resize-handle resize-handle-${node.direction}`}
+          onPointerDown={(event) => startSplitResize(node.id, node.direction, node.ratio, event)}
+          onKeyDown={(event) => {
+            if (isRow && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+              event.preventDefault()
+              setPaneTree((current) => resizeSplit(current, node.id, node.ratio + (event.key === 'ArrowRight' ? 0.03 : -0.03)))
+            } else if (!isRow && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+              event.preventDefault()
+              setPaneTree((current) => resizeSplit(current, node.id, node.ratio + (event.key === 'ArrowDown' ? 0.03 : -0.03)))
+            }
+          }}
+          tabIndex={0}
+          role="separator"
+          aria-orientation={isRow ? 'vertical' : 'horizontal'}
+          aria-valuemin={15}
+          aria-valuemax={85}
+          aria-valuenow={Math.round(node.ratio * 100)}
+          aria-label={isRow ? 'Resize panes horizontally; use left and right arrow keys' : 'Resize panes vertically; use up and down arrow keys'}
+        />
+        <div className="pane-branch" style={{ flexGrow: 1 - node.ratio }}>{renderPaneNode(node.second)}</div>
+      </div>
+    )
+  }
+
   return (
     <main className={`app-shell theme-${theme}`}>
       <header className="topbar">
@@ -1324,47 +1702,43 @@ function App() {
         <div className="brand"><img className="brand-logo" src={`${import.meta.env.BASE_URL}terminote-logo.png`} alt="" /><span>terminote</span></div>
         <label className="search"><span aria-hidden="true">⌕</span><input aria-label="Search notes" ref={searchInputRef} onFocus={() => setVimMode('insert')} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search notes & folders" />{query ? <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}>[clear]</button> : <kbd>[ctrl k]</kbd>}</label>
         <div className="top-actions">
-          <button className="text-button pane-focus-button" data-tooltip={`Focus: ${paneFocus} (Shift+F)`} aria-label={`Focus ${paneFocus} pane`} onClick={cyclePaneFocus}>{renderMnemonicLabel('focus')}</button><button className={`text-button vim-mode-button ${vimMode}`} data-tooltip={`Vim mode: ${vimMode} (Shift+M)`} aria-label={`Switch to ${vimMode === 'normal' ? 'insert' : 'normal'} mode`} onClick={() => setVimMode((mode) => mode === 'normal' ? 'insert' : 'normal')}>{renderMnemonicLabel(`mode: ${vimMode}`)}</button><button className="text-button workspace-mode-button" data-tooltip={`Workspace: ${workspaceMode} (Shift+W)`} aria-label={`Workspace layout: ${workspaceMode}`} onClick={cycleWorkspaceMode}>{renderMnemonicLabel('workspace')}</button><button className="text-button help-button" data-tooltip="Keyboard shortcuts (Shift+H)" aria-label="Keyboard shortcuts" onClick={() => setKeybindHelp(true)}>{renderMnemonicLabel('help')}</button>
-          <div className={`theme-picker ${themeMenuOpen ? 'open' : ''}`}><button className="theme-trigger" data-tooltip="Choose theme (Shift+P)" aria-label="Choose theme" aria-expanded={themeMenuOpen} onClick={() => { setBackupMenuOpen(false); setThemeMenuOpen((value) => !value) }}>{renderMnemonicLabel('palette')}</button>{themeMenuOpen && <div className="theme-menu" role="menu" aria-label="Choose theme">{themes.map((item, index) => <button key={item.value} className={theme === item.value ? 'selected' : ''} role="menuitem" aria-label={item.label} onClick={() => { setTheme(item.value); setThemeMenuOpen(false) }}><span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
-          <div className="backup-menu-wrap"><button className="kebab-button backup-menu-trigger" data-tooltip="Import and export (Shift+I)" aria-label="Import and export" aria-expanded={backupMenuOpen} onClick={() => { setThemeMenuOpen(false); setBackupMenuOpen((open) => !open) }}>{renderMnemonicLabel('io')}</button>{backupMenuOpen && <div className="action-menu backup-menu" role="menu" aria-label="Import and export"><button role="menuitem" aria-label="Export Markdown ZIP" onClick={() => { exportMarkdownZip(); setBackupMenuOpen(false) }}><span>[export markdown zip]</span><kbd>1</kbd></button><label className="backup-import" role="menuitem" aria-label="Import Markdown files" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import markdown files]</span><kbd>2</kbd><input aria-label="Choose Markdown files" type="file" accept=".md,text/markdown,text/plain" multiple onChange={(event) => { importMarkdownFiles(event); setBackupMenuOpen(false) }} /></label><div className="menu-separator" role="separator" /><button role="menuitem" aria-label="Export JSON backup" onClick={() => { exportNotes(); setBackupMenuOpen(false) }}><span>[export json backup]</span><kbd>3</kbd></button><label className="backup-import" role="menuitem" aria-label="Import JSON backup" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import json backup]</span><kbd>4</kbd><input aria-label="Choose JSON backup" type="file" accept="application/json" onChange={(event) => { importNotes(event); setBackupMenuOpen(false) }} /></label></div>}</div>
+          <button className="text-button pane-focus-button" data-tooltip={`Focus: ${paneFocus} (Shift+F)`} aria-label={`Focus ${paneFocus} pane`} onClick={cyclePaneFocus}>{renderMnemonicLabel('focus')}</button><button className={`text-button vim-mode-button ${vimMode}`} data-tooltip={`Vim mode: ${vimMode} (Shift+M)`} aria-label={`Switch to ${vimMode === 'normal' ? 'insert' : 'normal'} mode`} onClick={() => setVimMode((mode) => mode === 'normal' ? 'insert' : 'normal')}>{renderMnemonicLabel(`mode: ${vimMode}`)}</button>
+          <div className="workspace-menu-wrap"><button className={`text-button workspace-menu-trigger ${activeZoomedLeaf ? 'active' : ''}`} data-tooltip={activeZoomedLeaf ? 'Workspace panes · zoomed (Shift+W)' : 'Workspace panes (Shift+W)'} aria-label="Workspace panes" aria-expanded={workspaceMenuOpen} onClick={() => { setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setWorkspaceMenuOpen((open) => !open) }}>{renderMnemonicLabel(activeZoomedLeaf ? 'workspace*' : 'workspace')}</button>{workspaceMenuOpen && <div className="action-menu workspace-menu" role="menu" aria-label="Workspace panes">{workspaceMenuItems.map((item, index) => <button key={item.key} role="menuitem" className={item.danger ? 'danger' : undefined} aria-label={item.ariaLabel} disabled={item.disabled} onClick={item.onSelect}><span>{item.label}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
+          <button className="text-button help-button" data-tooltip="Keyboard shortcuts (Shift+H)" aria-label="Keyboard shortcuts" onClick={() => setKeybindHelp(true)}>{renderMnemonicLabel('help')}</button>
+          <div className={`theme-picker ${themeMenuOpen ? 'open' : ''}`}><button className="theme-trigger" data-tooltip="Choose theme (Shift+P)" aria-label="Choose theme" aria-expanded={themeMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setThemeMenuOpen((value) => !value) }}>{renderMnemonicLabel('palette')}</button>{themeMenuOpen && <div className="theme-menu" role="menu" aria-label="Choose theme">{themes.map((item, index) => <button key={item.value} className={theme === item.value ? 'selected' : ''} role="menuitem" aria-label={item.label} onClick={() => { setTheme(item.value); setThemeMenuOpen(false) }}><span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
+          <div className="backup-menu-wrap"><button className="kebab-button backup-menu-trigger" data-tooltip="Import and export (Shift+I)" aria-label="Import and export" aria-expanded={backupMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((open) => !open) }}>{renderMnemonicLabel('io')}</button>{backupMenuOpen && <div className="action-menu backup-menu" role="menu" aria-label="Import and export"><button role="menuitem" aria-label="Export Markdown ZIP" onClick={() => { exportMarkdownZip(); setBackupMenuOpen(false) }}><span>[export markdown zip]</span><kbd>1</kbd></button><label className="backup-import" role="menuitem" aria-label="Import Markdown files" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import markdown files]</span><kbd>2</kbd><input aria-label="Choose Markdown files" type="file" accept=".md,text/markdown,text/plain" multiple onChange={(event) => { importMarkdownFiles(event); setBackupMenuOpen(false) }} /></label><div className="menu-separator" role="separator" /><button role="menuitem" aria-label="Export JSON backup" onClick={() => { exportNotes(); setBackupMenuOpen(false) }}><span>[export json backup]</span><kbd>3</kbd></button><label className="backup-import" role="menuitem" aria-label="Import JSON backup" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import json backup]</span><kbd>4</kbd><input aria-label="Choose JSON backup" type="file" accept="application/json" onChange={(event) => { importNotes(event); setBackupMenuOpen(false) }} /></label></div>}</div>
           <button className="primary-button" data-tooltip="New note (Shift+N)" aria-label="New note" onClick={() => createNote()}>{renderMnemonicLabel('new')}</button>
         </div>
       </header>
 
-      <div className={`workspace workspace-${workspaceMode}`} style={{ '--sidebar-width': `${layout.sidebar}px`, '--list-width': `${layout.list}px` } as CSSProperties}>
-        <aside className={`sidebar ${mobileNav ? 'open' : ''} ${paneFocus === 'sidebar' ? 'pane-focused' : ''}`} data-pane="sidebar" tabIndex={-1} onFocus={() => setPaneFocus('sidebar')}>
-          <button data-nav-item="All notes" className={`nav-item ${folderFilter === 'All notes' ? 'selected' : ''}`} aria-label="All notes" onClick={() => { setVimMode('normal'); setFolderFilter('All notes'); setMobileNav(false) }}><span>{renderMnemonicLabel('all notes')}</span><b>{notes.filter((note) => note.deletedAt === undefined).length}</b></button>
-          <button data-nav-item="Trash" className={`nav-item ${folderFilter === 'Trash' ? 'selected' : ''}`} aria-label="Trash" onClick={() => { setVimMode('normal'); setFolderFilter('Trash'); setMobileNav(false) }}><span>{renderMnemonicLabel('trash')}</span><b>{notes.filter((note) => note.deletedAt !== undefined).length}</b></button>
-          <div className="sidebar-section"><div className="folder-heading"><span>FOLDERS</span><span className="folder-tools"><button className={`mini-button hidden-toggle ${showHidden ? 'active' : ''}`} data-tooltip={showHidden ? 'Hide hidden menus (Shift+U)' : 'Show hidden menus (Shift+U)'} onClick={() => setShowHidden((value) => !value)} aria-label={showHidden ? 'Hide hidden sidebar menus' : 'Show hidden sidebar menus'}>{renderMnemonicLabel('unhide')}</button><button className="mini-button" data-tooltip="Create folder (Shift+D / a)" onClick={() => addFolder()} aria-label="Add folder">{renderMnemonicLabel('dir')}</button></span></div>
-            {visibleFolders.map((folder) => { const parts = folder.split('/'); const depth = parts.length - 1; const hasChildren = folders.some((child) => child.startsWith(`${folder}/`)); const isExpanded = expandedFolders.includes(folder) || Boolean(query.trim() && visibleFolders.some((child) => child.startsWith(`${folder}/`))); return <div key={folder} className={`folder-row ${folderDropTarget?.name === folder ? `drop-${folderDropTarget.position}` : ''}`} style={{ '--folder-depth': depth } as CSSProperties}>{visibleFolders.some((child) => child.startsWith(`${folder}/`)) && <span className="folder-tree-parent-stem" aria-hidden="true" />}<button data-folder-name={folder} aria-expanded={hasChildren ? isExpanded : undefined} draggable onPointerDown={(event) => { if (event.pointerType !== 'mouse' && draggedNoteId) event.preventDefault() }} onDragStart={() => setDraggedFolder(folder)} onDragOver={(event) => { event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setFolderDropTarget({ name: folder, position }) }} onDragLeave={() => setFolderDropTarget(null)} onDrop={() => { if (draggedNoteId) moveNoteToFolder(draggedNoteId, folder); else reorderFolder(folder, folderDropTarget?.position) }} onDragEnd={() => { setDraggedFolder(null); setDraggedNoteId(null); setFolderDropTarget(null) }} className={`nav-item folder-depth-${folder.split('/').length - 1} ${folderFilter === folder ? 'selected' : ''}`} onClick={() => { setVimMode('normal'); setFolderFilter(folder); setMobileNav(false); if (hasChildren) toggleFolderExpanded(folder) }}><span className="folder-tree-gutter" aria-hidden="true">{Array.from({ length: depth }, (_, level) => { const last = level === depth - 1; const branch = last ? folder : parts.slice(0, level + 2).join('/'); const continues = hasFollowingFolderSibling(visibleFolders, branch); if (!last && !continues) return <span className="folder-tree-column empty" key={level} />; const path = last ? (continues ? 'M 7 0 V 36 M 7 18 H 18' : 'M 7 0 V 18 H 18') : 'M 7 0 V 36'; return <svg className="folder-tree-segment" key={level} viewBox="0 0 18 36" preserveAspectRatio="none"><path d={path} /></svg> })}</span><span className="folder-icon" aria-hidden="true"></span> <span className="folder-label">{highlightMatches(folder.split('/').pop() || folder, query)}</span><span className="tree-chevron" onClick={(event) => { event.stopPropagation(); if (hasChildren) toggleFolderExpanded(folder) }}>{hasChildren ? (isExpanded ? '⌄' : '›') : ''}</span><b>{notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length || ''}</b></button><div className="folder-actions"><button className="kebab-button" data-tooltip="Folder actions (m)" aria-label={`Open actions for ${folder}`} aria-expanded={folderMenuOpen === folder} onClick={(event) => { event.stopPropagation(); setFolderFilter(folder); setFolderMenuOpen((open) => open === folder ? null : folder) }}>{renderMnemonicLabel('menu')}</button>{folderMenuOpen === folder && <div className="action-menu folder-menu" role="menu" aria-label={`Folder actions for ${folder}`}><button role="menuitem" aria-label="Create sub-folder" onClick={() => { addFolder(folder); setFolderMenuOpen(null) }}><span>[create sub-folder]</span><kbd>s</kbd></button><button role="menuitem" aria-label="Create note here" onClick={() => { createNote(folder); setFolderMenuOpen(null) }}><span>[create note here]</span><kbd>n</kbd></button>{folder !== 'Inbox' && <><button role="menuitem" aria-label={hiddenFolders.includes(folder) ? 'Show in sidebar' : 'Hide from sidebar'} onClick={() => { toggleFolderHidden(folder); setFolderMenuOpen(null) }}><span>{hiddenFolders.includes(folder) ? '[show in sidebar]' : '[hide from sidebar]'}</span><kbd>v</kbd></button><button role="menuitem" aria-label="Rename folder" onClick={() => { renameFolder(folder); setFolderMenuOpen(null) }}><span>[rename folder]</span><kbd>r</kbd></button><button role="menuitem" className="danger" aria-label="Delete folder" onClick={() => { deleteFolder(folder); setFolderMenuOpen(null) }}><span>[delete folder]</span><kbd>d</kbd></button></>}</div>}</div></div>})}
-            {query.trim() && !visibleFolders.length && <p className="empty-folders">No matching folders.</p>}
-          </div>
-          <div className="sidebar-foot"><button className="changelog-link" data-tooltip={changelogOpen ? 'Back to notes (Shift+R / Esc)' : 'Release notes (Shift+R)'} aria-label={changelogOpen ? 'Back to notes' : 'Open changelog'} onClick={() => { setChangelogOpen((open) => !open); setMobileNav(false) }}><span>{changelogOpen ? renderMnemonicLabel('return') : renderMnemonicLabel('releases')}</span><span>v{APP_VERSION}</span></button><span className="copyright">© {new Date().getFullYear()} syntaxboybe</span></div>
-        </aside>
-        {changelogOpen ? <Changelog version={APP_VERSION} /> : <>
-        <div className="resize-handle sidebar-handle" onPointerDown={(event) => startResize('sidebar', event)} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); const delta = event.key === 'ArrowRight' ? 10 : -10; setLayout((current) => ({ ...current, sidebar: Math.min(420, Math.max(170, current.sidebar + delta)) })) } }} tabIndex={0} role="separator" aria-orientation="vertical" aria-valuemin={170} aria-valuemax={420} aria-valuenow={layout.sidebar} aria-label="Resize sidebar; use left and right arrow keys" />
-
-        <section className={`note-list ${paneFocus === 'list' ? 'pane-focused' : ''}`} data-pane="list" tabIndex={-1} onFocus={() => setPaneFocus('list')}>
-          <div className="list-heading"><div><p>{folderFilter}</p><span>{filteredNotes.length} note{filteredNotes.length === 1 ? '' : 's'}</span></div><div className="list-actions">{folderFilter === 'Trash' && <button className="text-button" data-tooltip="Empty Trash (Shift+E)" aria-label="Empty Trash" onClick={emptyTrash} disabled={!filteredNotes.length}>{renderMnemonicLabel('empty trash')}</button>}<button className={bulkSelecting ? 'active' : ''} data-tooltip="Bulk select notes (Shift+C / x)" aria-label="Select notes" onClick={() => { if (bulkSelecting) clearBulkSelection(); else setBulkState({ scope: folderFilter, active: true, ids: [] }) }} disabled={!filteredNotes.length && !bulkSelecting}>{renderMnemonicLabel('check')}</button><button className={viewMode === 'list' ? 'active' : ''} data-tooltip="List view (Shift+L)" aria-label="List view" onClick={() => setViewMode('list')}>{renderMnemonicLabel('list')}</button><button className={viewMode === 'kanban' ? 'active' : ''} data-tooltip="Board view (Shift+B)" aria-label="Board view" onClick={() => setViewMode('kanban')}>{renderMnemonicLabel('board')}</button><button className="icon-button" data-tooltip="New note (Shift+N)" onClick={() => createNote()} aria-label="Create note">{renderMnemonicLabel('new')}</button></div></div>
-          {bulkSelecting && <div className="bulk-bar" role="region" aria-label="Bulk note actions"><span>{activeSelectedIds.length} selected</span><div className="bulk-actions"><button type="button" aria-label={allFilteredSelected ? 'Deselect all notes' : 'Select all notes'} onClick={toggleSelectAllFiltered} disabled={!filteredNotes.length}>{allFilteredSelected ? '[deselect all]' : '[select all]'}</button>{folderFilter === 'Trash' ? <><button type="button" aria-label="Restore selected notes" onClick={bulkRestoreFromTrash} disabled={!activeSelectedIds.length}>[restore]</button><button type="button" className="danger" aria-label="Delete selected notes permanently" onClick={requestBulkPermanentDelete} disabled={!activeSelectedIds.length}>[delete]</button></> : <button type="button" className="danger" aria-label="Move selected notes to Trash" onClick={requestBulkTrash} disabled={!activeSelectedIds.length}>[trash]</button>}<button type="button" aria-label="Exit bulk selection" onClick={clearBulkSelection}>[done]</button></div></div>}
-          {viewMode === 'list' ? <div className="notes">{filteredNotes.map((note) => { const isBulkSelected = activeSelectedIds.includes(note.id); return <article key={note.id} data-note-id={note.id} draggable onPointerDown={(event) => startTouchNoteDrag(note.id, event)} onDragStart={(event) => startNoteDrag(event, note)} onDragOver={(event) => { event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setNoteDropTarget({ id: note.id, position }) }} onDragLeave={() => setNoteDropTarget(null)} onDrop={() => reorderNote(note.id, noteDropTarget?.position)} onDragEnd={() => { setDraggedNoteId(null); setNoteDropTarget(null) }} className={`note-card ${note.id === selectedId ? 'selected' : ''} ${isBulkSelected ? 'bulk-selected' : ''} ${note.hidden ? 'hidden-note' : ''} ${noteDropTarget?.id === note.id ? `drop-${noteDropTarget.position}` : ''}`} onClick={(event) => { if (bulkSelecting || event.shiftKey || event.ctrlKey || event.metaKey) { toggleNoteSelected(note.id); setSelectedId(note.id) } else { openNote(note.id) } }} tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter') openNote(note.id) }}>
-            <div className="note-card-row">{bulkSelecting && <button type="button" className={`bulk-checkbox ${isBulkSelected ? 'checked' : ''}`} aria-label={isBulkSelected ? `Deselect ${note.title || 'Untitled note'}` : `Select ${note.title || 'Untitled note'}`} aria-pressed={isBulkSelected} onClick={(event) => { event.stopPropagation(); toggleNoteSelected(note.id) }}>{isBulkSelected ? '[x]' : '[ ]'}</button>}<strong>{highlightMatches(note.title || 'Untitled note', query)}</strong><time>{formatDate(note.updatedAt)}</time><div className="note-card-actions">{folderFilter === 'Trash' ? <><button data-tooltip="Restore note" aria-label="Restore note" onClick={(event) => { event.stopPropagation(); restoreFromTrash(note.id) }}>[restore]</button><button className="delete-note-action" data-tooltip="Delete permanently" aria-label="Delete permanently" onClick={(event) => { event.stopPropagation(); permanentlyDelete(note.id) }}>[delete]</button></> : <><button data-tooltip="Preview" aria-label="Preview" onClick={(event) => { event.stopPropagation(); openNote(note.id, true) }}>[preview]</button><button data-tooltip="Edit" aria-label="Edit" onClick={(event) => { event.stopPropagation(); openNote(note.id) }}>[edit]</button><button className="delete-note-action" data-tooltip="Move to Trash" aria-label="Move to Trash" onClick={(event) => { event.stopPropagation(); requestDeleteNote(note.id) }}>[delete]</button></>}</div></div><p>{highlightMatches(plainPreview(note.body) || 'Empty note', query)}</p><div className="note-meta">{note.tags.map((tag) => <span key={tag}>{highlightMatches(`#${tag}`, query)}</span>)}<i className={note.status} /></div>
-          </article> })}{!filteredNotes.length && <div className="empty-list">No notes found.<button aria-label="Create one" onClick={() => createNote()}>[create one]</button></div>}</div> : <div className="kanban-wrap">{draggedNoteId && <div className={`kanban-drag-status ${kanbanDropTarget ? 'active' : ''}`} role="status" aria-label="Kanban drag target">{kanbanDropTarget ? <>move to <strong>{formatStatusLabel(kanbanDropTarget.status)}</strong>{kanbanDropTarget.noteId && (() => { const targetNote = filteredNotes.find((item) => item.id === kanbanDropTarget.noteId); return targetNote ? <span> · {kanbanDropTarget.position} “{targetNote.title || 'Untitled note'}”</span> : null })()}</> : 'drag over a board column to choose destination'}</div>}<div className="kanban-board">{(['active', 'in-progress', 'done', 'archived'] as NoteStatus[]).map((status) => { const columnNotes = filteredNotes.filter((note) => note.status === status); const isTargetColumn = kanbanDropTarget?.status === status; return <section className={`kanban-column ${isTargetColumn ? 'drop-active' : ''} ${draggedNoteId ? 'drop-ready' : ''}`} key={status} data-status={status} onDragOver={(event) => { event.preventDefault(); if (draggedNoteId) setKanbanDropTarget({ status }) }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setKanbanDropTarget((current) => current?.status === status ? null : current) }} onDrop={(event) => { event.preventDefault(); if (draggedNoteId) dropNoteOnKanban(draggedNoteId, status, isTargetColumn ? kanbanDropTarget?.noteId : undefined, isTargetColumn ? kanbanDropTarget?.position : undefined) }}><header><span>{formatStatusLabel(status)}</span>{isTargetColumn && <span className="kanban-drop-badge">[drop here]</span>}<b>{columnNotes.length}</b></header><div className="kanban-cards">{columnNotes.map((note) => { const isCardTarget = isTargetColumn && kanbanDropTarget?.noteId === note.id; return <button key={note.id} data-kanban-note-id={note.id} data-kanban-status={status} aria-hidden={note.hidden || undefined} className={`kanban-card ${note.id === selectedId ? 'selected' : ''} ${draggedNoteId === note.id ? 'dragging' : ''} ${isCardTarget ? `drop-${kanbanDropTarget.position}` : ''}`} draggable onPointerDown={(event) => startTouchNoteDrag(note.id, event)} onDragStart={(event) => startNoteDrag(event, note)} onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); if (!draggedNoteId) return; if (note.id === draggedNoteId) { setKanbanDropTarget({ status }); return } const rect = event.currentTarget.getBoundingClientRect(); const position: 'before' | 'after' = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'; setKanbanDropTarget({ status, noteId: note.id, position }) }} onDragEnd={() => { setDraggedNoteId(null); setKanbanDropTarget(null) }} onClick={() => { setSelectedId(note.id); setMobileNav(false) }}><strong>{highlightMatches(note.title || 'Untitled note', query)}</strong><p>{highlightMatches(plainPreview(note.body) || 'Empty note', query)}</p><small>{note.tags.map((tag) => `#${tag}`).join(' ') || 'no tags'}</small></button> })}{isTargetColumn && !kanbanDropTarget?.noteId && <div className="kanban-drop-slot" aria-hidden="true">drop into {formatStatusLabel(status)}</div>}</div></section> })}</div></div>}
-        </section>
-        <div className="resize-handle list-handle" onPointerDown={(event) => startResize('list', event)} onKeyDown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); const delta = event.key === 'ArrowRight' ? 10 : -10; setLayout((current) => ({ ...current, list: Math.min(620, Math.max(260, current.list + delta)) })) } }} tabIndex={0} role="separator" aria-orientation="vertical" aria-valuemin={260} aria-valuemax={620} aria-valuenow={layout.list} aria-label="Resize note list; use left and right arrow keys" />
-
-        <section className={`editor ${paneFocus === 'editor' ? 'pane-focused' : ''}`} data-pane="editor" tabIndex={-1} onFocus={() => setPaneFocus('editor')}>{selected ? <>
-          <div className="editor-toolbar"><div className="editor-search-wrap">{contentSearchOpen && <><span>⌕</span><input aria-label="Find in note" ref={contentSearchRef} onFocus={() => setVimMode('insert')} value={contentQuery} onChange={(event) => setContentQuery(event.target.value)} placeholder="Find in note" onKeyDown={(event) => { if (event.key === 'Escape') { setContentSearchOpen(false); setContentQuery('') } if (event.key === 'Enter') { event.preventDefault(); jumpToContentMatch(event.shiftKey ? -1 : 1) } }} /><span className="match-count">{contentMatches.length ? `${contentMatchIndex + 1}/${contentMatches.length}` : '0/0'}</span><button className="find-nav-button" onClick={() => jumpToContentMatch(-1)} aria-label="Previous match">[prev]</button><button className="find-nav-button" onClick={() => jumpToContentMatch(1)} aria-label="Next match">[next]</button><kbd>Ctrl F</kbd></>}</div><div className="editor-menu-wrap"><button className="editor-find-button" data-tooltip="Find in note" aria-label="Find in note" onClick={() => { setContentSearchOpen(true); window.setTimeout(() => contentSearchRef.current?.focus(), 0) }}>[find]</button><button className="kebab-button" aria-label="Open editor actions" aria-expanded={editorMenuOpen} onClick={() => setEditorMenuOpen((value) => !value)}>[menu]</button>{editorMenuOpen && <div className="action-menu"><button aria-label="Export note as Markdown" onClick={() => { exportMarkdownNote(selected); setEditorMenuOpen(false) }}>[export markdown]</button><button aria-label="Focus editor" onClick={() => { focusPane('editor'); setEditorMenuOpen(false) }}>[focus editor]</button><button aria-label={showPreview ? 'Edit note' : 'Preview note'} onClick={() => { setShowPreview((value) => !value); setEditorMenuOpen(false) }}>{showPreview ? '[edit note]' : '[preview note]'}</button><button aria-label={selected.hidden ? 'Unhide note' : 'Hide note'} onClick={() => { toggleNoteHidden(selected.id); setEditorMenuOpen(false) }}>{selected.hidden ? '[unhide note]' : '[hide note]'}</button><button className="danger" aria-label="Delete note" onClick={() => { deleteSelected(); setEditorMenuOpen(false) }}>[delete note]</button></div>}</div></div>
-          <input className="title-input" aria-label="Note title" onFocus={() => setVimMode('insert')} value={selected.title} onChange={(event) => updateSelected({ title: event.target.value })} placeholder="Untitled note" />
-          <div className="tag-row"><span>Tags</span><input aria-label="Tags, comma separated" value={tagsDraft} onFocus={() => setVimMode('insert')} onChange={(event) => { tagsDraftRef.current = event.target.value; setTagsDraft(event.target.value) }} onBlur={() => commitTags()} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitTags(); event.currentTarget.blur() } }} placeholder="work, idea" /><div className="status-control"><kbd className="status-keybind">[shift s]</kbd><div ref={statusStepperRef} className="status-stepper" role="group" aria-label="Note status" tabIndex={0} onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); event.stopPropagation(); stepSelectedStatus(-1) } else if (event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); stepSelectedStatus(1) } }}><button type="button" className="status-step-button" aria-label="Previous status" onClick={() => stepSelectedStatus(-1)}>[prev]</button><span className={`status-value ${selected.status}`} aria-live="polite">{formatStatusLabel(selected.status)}</span><button type="button" className="status-step-button" aria-label="Next status" onClick={() => stepSelectedStatus(1)}>[next]</button></div></div></div>
-          {showPreview ? <article className="markdown-preview">{renderMarkdown(selected.body)}</article> : <div className="body-editor-wrap">{contentQuery && <div ref={bodyHighlightRef} className="body-highlight" aria-hidden="true">{highlightMatches(selected.body || 'Write in Markdown…', contentQuery)}</div>}<textarea aria-label="Note body" ref={bodyInputRef} className={`body-input ${contentQuery ? 'search-overlay-input' : ''}`} onScroll={(event) => { if (bodyHighlightRef.current) { bodyHighlightRef.current.scrollTop = event.currentTarget.scrollTop; bodyHighlightRef.current.scrollLeft = event.currentTarget.scrollLeft } }} onFocus={() => setVimMode('insert')} value={selected.body} onChange={(event) => updateSelected({ body: event.target.value })} placeholder="Write in Markdown…" spellCheck /></div>}
-          <footer className="editor-footer"><span className={`save-status ${saveState === 'saving' ? 'saving' : saveState === 'error' ? 'save-error' : ''}`} role="status">{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? <>Not saved — storage failed. <button className="text-button" aria-label="Retry" onClick={() => { const result = persistNotes(localStorage, STORAGE_KEY, notes); setSaveState(result.ok ? 'saved' : 'error') }}>[retry]</button> or export notes.</> : 'Autosaved'}</span> · {formatDate(selected.updatedAt)}</footer>
-        </> : <div className="empty-editor"><h1>Nothing open</h1><p>Create note to start writing.</p><button className="primary-button" aria-label="New note" onClick={() => createNote()}>[new note]</button></div>}</section>
-        </>}
-      </div>
+      {changelogOpen ? (
+        <div className="workspace workspace-changelog">
+          {renderSidebarPane(findFirstLeafByKind(paneTree, 'sidebar')?.id ?? 'pane-sidebar')}
+          <Changelog version={APP_VERSION} />
+        </div>
+      ) : (
+        <div className={`workspace workspace-tiled ${activeZoomedLeaf ? 'workspace-zoomed' : ''}`}>
+          {activeZoomedLeaf ? renderLeafPane(activeZoomedLeaf) : renderPaneNode(paneTree)}
+        </div>
+      )}
+      {paneContextMenu && contextMenuLeaf && (
+        <div
+          className="action-menu pane-context-menu"
+          role="menu"
+          aria-label="Pane actions"
+          style={{ left: `${paneContextMenu.x}px`, top: `${paneContextMenu.y}px` }}
+        >
+          {contextMenuItems.map((item, index) => (
+            <button key={item.key} role="menuitem" className={item.danger ? 'danger' : undefined} aria-label={item.ariaLabel} disabled={item.disabled} onClick={item.onSelect}>
+              <span>{item.label}</span>
+              <kbd>{index + 1}</kbd>
+            </button>
+          ))}
+        </div>
+      )}
       {confirmation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmation(null) }}><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-copy"><p className="modal-eyebrow">confirmation required</p><h2 id="confirm-title">{confirmation.title}</h2><p>{confirmation.message}</p></div><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setConfirmation(null)}><span>[cancel]</span><kbd>n</kbd></button><button className="modal-confirm" aria-label={confirmation.confirmLabel} onClick={() => { confirmation.onConfirm(); setConfirmation(null) }}><span>{`[${confirmation.confirmLabel.toLowerCase()}]`}</span><kbd>y</kbd></button></div></section></div>}
       {renameTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRenameTarget(null) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="rename-title">Rename folder</h2><p>{renameTarget.includes('/') ? `Choose a new name inside ${renameTarget.slice(0, renameTarget.lastIndexOf('/'))}.` : 'Choose a new name for this folder.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitRename() } if (event.key === 'Escape') setRenameTarget(null) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setRenameTarget(null)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label="Rename folder" onClick={submitRename}><span>[rename folder]</span><kbd>enter</kbd></button></div></section></div>}
-      {keybindHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeybindHelp(false) }}><section className="keybind-modal" role="dialog" aria-modal="true" aria-labelledby="keybind-title" onKeyDown={(event) => { if (event.key === 'Escape') setKeybindHelp(false) }}><div className="modal-copy"><p className="modal-eyebrow">terminal workflow</p><h2 id="keybind-title">Keyboard shortcuts</h2><p>Shortcuts are case-insensitive. Press lowercase keys; Shift is not required. Normal mode controls panes, Insert mode lets you type.</p></div><div className="keybind-list"><span><kbd>Esc</kbd></span><span>Enter Normal mode</span><span><kbd>i</kbd> or <kbd>I</kbd> / click editor</span><span>Enter Insert mode</span><span><kbd>h</kbd> / <kbd>←</kbd> · <kbd>l</kbd> / <kbd>→</kbd></span><span>Focus previous / next pane or modal action</span><span><kbd>[</kbd> / <kbd>]</kbd> · <kbd>Shift ←</kbd> / <kbd>Shift →</kbd></span><span>Shrink / grow focused pane</span><span><kbd>=</kbd></span><span>Reset pane sizes</span><span><kbd>j</kbd> / <kbd>↓</kbd> · <kbd>k</kbd> / <kbd>↑</kbd></span><span>Move down / up through notes or folders</span><span><kbd>Enter</kbd> / <kbd>e</kbd></span><span>Edit selected note</span><span><kbd>p</kbd> or <kbd>P</kbd></span><span>Preview selected note</span><span><kbd>Shift S</kbd></span><span>Focus note status (use ← / → to change)</span><span><kbd>n</kbd> or <kbd>N</kbd></span><span>New note</span><span><kbd>d</kbd> or <kbd>D</kbd></span><span>Delete selected note(s) or focused folder</span><span><kbd>x</kbd> / <kbd>Space</kbd></span><span>Toggle note in bulk selection (note list)</span><span><kbd>m</kbd></span><span>Open / close folder actions menu</span><span><kbd>a</kbd> / <kbd>s</kbd> / <kbd>r</kbd> / <kbd>v</kbd> / <kbd>.</kbd></span><span>Folder: new / sub-folder / rename / hide / toggle hidden</span><span><kbd>y</kbd> / <kbd>n</kbd></span><span>Confirm / cancel in confirmation dialog</span><span><kbd>/</kbd> or <kbd>Ctrl K</kbd></span><span>Focus search</span><span><kbd>Shift + highlighted letter</kbd></span><span>Trigger topbar, sidebar &amp; list buttons (F/M/W/H/P/I/N/A/T/U/D/R/E/C/L/B)</span><span><kbd>?</kbd> or <kbd>Shift H</kbd></span><span>Show this help</span></div><div className="modal-actions"><button className="modal-confirm" aria-label="Close" onClick={() => setKeybindHelp(false)}><span>[close]</span><kbd>esc</kbd></button></div></section></div>}
+      {keybindHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeybindHelp(false) }}><section className="keybind-modal" role="dialog" aria-modal="true" aria-labelledby="keybind-title" onKeyDown={(event) => { if (event.key === 'Escape') setKeybindHelp(false) }}><div className="modal-copy"><p className="modal-eyebrow">terminal workflow</p><h2 id="keybind-title">Keyboard shortcuts</h2><p>Shortcuts are case-insensitive. Press lowercase keys; Shift is not required. Normal mode controls panes, Insert mode lets you type.</p></div><div className="keybind-list"><span><kbd>Esc</kbd></span><span>Enter Normal mode</span><span><kbd>i</kbd> or <kbd>I</kbd> / click editor</span><span>Enter Insert mode</span><span><kbd>h</kbd> / <kbd>←</kbd> · <kbd>l</kbd> / <kbd>→</kbd></span><span>Focus previous / next pane or modal action</span><span><kbd>|</kbd> or <kbd>\</kbd> · <kbd>-</kbd></span><span>Split focused pane right / down</span><span><kbd>z</kbd> · <kbd>q</kbd></span><span>Zoom focused pane / close focused pane</span><span><kbd>[</kbd> / <kbd>]</kbd> · <kbd>Shift ←</kbd> / <kbd>Shift →</kbd></span><span>Shrink / grow focused pane</span><span><kbd>=</kbd></span><span>Reset pane layout</span><span><kbd>j</kbd> / <kbd>↓</kbd> · <kbd>k</kbd> / <kbd>↑</kbd></span><span>Move down / up through notes or folders</span><span><kbd>Enter</kbd> / <kbd>e</kbd></span><span>Edit selected note</span><span><kbd>p</kbd> or <kbd>P</kbd></span><span>Preview selected note</span><span><kbd>Shift S</kbd></span><span>Focus note status (use ← / → to change)</span><span><kbd>n</kbd> or <kbd>N</kbd></span><span>New note</span><span><kbd>d</kbd> or <kbd>D</kbd></span><span>Delete selected note(s) or focused folder</span><span><kbd>x</kbd> / <kbd>Space</kbd></span><span>Toggle note in bulk selection (note list)</span><span><kbd>m</kbd></span><span>Open / close folder actions menu</span><span><kbd>a</kbd> / <kbd>s</kbd> / <kbd>r</kbd> / <kbd>v</kbd> / <kbd>.</kbd></span><span>Folder: new / sub-folder / rename / hide / toggle hidden</span><span><kbd>y</kbd> / <kbd>n</kbd></span><span>Confirm / cancel in confirmation dialog</span><span><kbd>/</kbd> or <kbd>Ctrl K</kbd></span><span>Focus search</span><span><kbd>Shift + highlighted letter</kbd></span><span>Trigger topbar, sidebar &amp; list buttons (F/M/W/H/P/I/N/A/T/U/D/R/E/C/L/B)</span><span><kbd>?</kbd> or <kbd>Shift H</kbd></span><span>Show this help</span></div><div className="modal-actions"><button className="modal-confirm" aria-label="Close" onClick={() => setKeybindHelp(false)}><span>[close]</span><kbd>esc</kbd></button></div></section></div>}
       {newFolderOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setNewFolderOpen(false) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="new-folder-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="new-folder-title">{newFolderParent ? 'Create sub-folder' : 'Create folder'}</h2><p>{newFolderParent ? `New folder inside ${newFolderParent}.` : 'Give your new folder a clear name.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={newFolderValue} placeholder="e.g. Research" onChange={(event) => setNewFolderValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') submitNewFolder(); if (event.key === 'Escape') setNewFolderOpen(false) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setNewFolderOpen(false)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label={newFolderParent ? 'Create sub-folder' : 'Create folder'} onClick={submitNewFolder}><span>{newFolderParent ? '[create sub-folder]' : '[create folder]'}</span><kbd>enter</kbd></button></div></section></div>}
     </main>
   )

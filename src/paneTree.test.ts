@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest'
+import {
+  closePane,
+  createDefaultPaneTree,
+  findFirstLeafByKind,
+  findLeaf,
+  hasPaneKind,
+  listLeaves,
+  loadPaneTree,
+  resizePane,
+  resizeSplit,
+  setPaneKind,
+  setPaneNote,
+  splitPane,
+  swapPanes,
+} from './paneTree'
+
+describe('paneTree', () => {
+  it('creates default 3-pane horizontal layout (sidebar | list | editor)', () => {
+    const tree = createDefaultPaneTree('note-1')
+    const leaves = listLeaves(tree)
+    expect(leaves.map((leaf) => leaf.kind)).toEqual(['sidebar', 'list', 'editor'])
+    expect(leaves[2].noteId).toBe('note-1')
+    expect(tree.type).toBe('split')
+    if (tree.type === 'split') {
+      expect(tree.direction).toBe('row')
+      expect(tree.first.type).toBe('leaf')
+      expect(tree.second.type).toBe('split')
+    }
+  })
+
+  it('splits a pane right (row) and down (column) recursively without mutating original tree', () => {
+    const initial = createDefaultPaneTree('note-1')
+    const editorId = findFirstLeafByKind(initial, 'editor')!.id
+
+    const splitRight = splitPane(initial, editorId, 'row', {
+      type: 'leaf',
+      id: 'pane-ed-2',
+      kind: 'editor',
+      noteId: 'note-2',
+    })
+    expect(listLeaves(initial)).toHaveLength(3)
+    expect(listLeaves(splitRight).map((leaf) => leaf.id)).toEqual(['pane-sidebar', 'pane-list', 'pane-editor', 'pane-ed-2'])
+
+    const splitDown = splitPane(splitRight, 'pane-ed-2', 'column', {
+      type: 'leaf',
+      id: 'pane-ed-3',
+      kind: 'editor',
+      noteId: 'note-3',
+    })
+    expect(listLeaves(splitDown).map((leaf) => leaf.id)).toEqual(['pane-sidebar', 'pane-list', 'pane-editor', 'pane-ed-2', 'pane-ed-3'])
+    expect(findLeaf(splitDown, 'pane-ed-3')?.noteId).toBe('note-3')
+  })
+
+  it('closes a pane by promoting its sibling and refuses to close the last remaining pane', () => {
+    const initial = createDefaultPaneTree('note-1')
+    const withoutSidebar = closePane(initial, 'pane-sidebar')
+    expect(listLeaves(withoutSidebar).map((leaf) => leaf.kind)).toEqual(['list', 'editor'])
+    expect(hasPaneKind(withoutSidebar, 'sidebar')).toBe(false)
+
+    const onlyEditor = closePane(withoutSidebar, 'pane-list')
+    expect(onlyEditor.type).toBe('leaf')
+    expect(listLeaves(onlyEditor)).toHaveLength(1)
+
+    const stillEditor = closePane(onlyEditor, 'pane-editor')
+    expect(stillEditor).toEqual(onlyEditor)
+  })
+
+  it('swaps payloads between two panes while preserving tree order and ids', () => {
+    const initial = createDefaultPaneTree('note-1')
+    const swapped = swapPanes(initial, 'pane-sidebar', 'pane-editor')
+    const leaves = listLeaves(swapped)
+    expect(leaves.map((leaf) => leaf.id)).toEqual(['pane-sidebar', 'pane-list', 'pane-editor'])
+    expect(leaves.map((leaf) => leaf.kind)).toEqual(['editor', 'list', 'sidebar'])
+    expect(leaves[0].noteId).toBe('note-1')
+    expect(leaves[2].noteId).toBeUndefined()
+  })
+
+  it('clamps split ratios between 0.15 and 0.85 for both direct and keyboard pane resize', () => {
+    const initial = createDefaultPaneTree('note-1')
+    expect(initial.type).toBe('split')
+    const rootId = initial.type === 'split' ? initial.id : ''
+
+    const tooSmall = resizeSplit(initial, rootId, 0.02)
+    expect(tooSmall.type === 'split' && tooSmall.ratio).toBe(0.15)
+
+    const tooLarge = resizeSplit(initial, rootId, 0.99)
+    expect(tooLarge.type === 'split' && tooLarge.ratio).toBe(0.85)
+
+    const grownSidebar = resizePane(initial, 'pane-sidebar', 0.1)
+    expect(grownSidebar.type === 'split' && grownSidebar.ratio).toBeCloseTo(0.28, 5)
+
+    const grownEditor = resizePane(initial, 'pane-editor', 0.1)
+    expect(
+      grownEditor.type === 'split' && grownEditor.second.type === 'split' && grownEditor.second.ratio,
+    ).toBeCloseTo(0.24, 5)
+  })
+
+  it('updates pane note and switches pane kind cleanly', () => {
+    const initial = createDefaultPaneTree('note-1')
+    const updatedNote = setPaneNote(initial, 'pane-editor', 'note-9')
+    expect(findLeaf(updatedNote, 'pane-editor')?.noteId).toBe('note-9')
+
+    const switchedToEditor = setPaneKind(updatedNote, 'pane-sidebar', 'editor', 'note-2')
+    expect(findLeaf(switchedToEditor, 'pane-sidebar')).toEqual({
+      type: 'leaf',
+      id: 'pane-sidebar',
+      kind: 'editor',
+      noteId: 'note-2',
+    })
+
+    const switchedBack = setPaneKind(switchedToEditor, 'pane-sidebar', 'sidebar')
+    expect(findLeaf(switchedBack, 'pane-sidebar')).toEqual({
+      type: 'leaf',
+      id: 'pane-sidebar',
+      kind: 'sidebar',
+    })
+  })
+
+  it('loads valid persisted tree from storage and falls back to default when corrupt', () => {
+    const store = new Map<string, string>()
+    const fakeStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) },
+    } as Storage
+
+    const saved = splitPane(createDefaultPaneTree('note-1'), 'pane-editor', 'column', {
+      type: 'leaf',
+      id: 'pane-editor-2',
+      kind: 'editor',
+      noteId: 'note-2',
+    })
+    fakeStorage.setItem('terminote.panes.v1', JSON.stringify(saved))
+    expect(listLeaves(loadPaneTree(fakeStorage, 'terminote.panes.v1', 'fallback'))).toHaveLength(4)
+
+    fakeStorage.setItem('terminote.panes.v1', '{not json')
+    expect(listLeaves(loadPaneTree(fakeStorage, 'terminote.panes.v1', 'fallback')).map((l) => l.kind)).toEqual(['sidebar', 'list', 'editor'])
+
+    fakeStorage.setItem('terminote.panes.v1', JSON.stringify({ type: 'leaf', id: 'bad', kind: 'unknown' }))
+    expect(listLeaves(loadPaneTree(fakeStorage, 'terminote.panes.v1', 'fallback')).map((l) => l.kind)).toEqual(['sidebar', 'list', 'editor'])
+  })
+})
