@@ -10,7 +10,20 @@ export default function Changelog({ version }: ChangelogProps) {
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">
-          <h2>v{version} <span>Beta 2</span></h2>
+          <h2>v{version} <span>Beta 3</span></h2>
+          <time dateTime="2026-12-24">December 24, 2026</time>
+        </div>
+        <p>Third public beta of Terminote: cleaner note &amp; board cards, crisp zoom-safe folder tree connectors, and rock-solid sub-folder hierarchy.</p>
+        <ul>
+          <li>Simplified list view and board view note cards to show only the note title, status dot/label, and date &amp; time, removing body content previews and tag clutter.</li>
+          <li>Fixed folder tree connector spacing, thickness, and dash alignment across rows and browser zoom levels using unified 18×36 SVG strokes and exact 36px rows.</li>
+          <li>Fixed sub-folder placement so created, renamed, reordered, imported, and previously detached sub-folders stay grouped directly beneath their parent folder.</li>
+          <li>Auto-created missing intermediate ancestors for multi-segment folder paths (e.g. 2026/Q4) and hid descendant folders automatically when a parent folder is hidden.</li>
+        </ul>
+      </article>
+      <article className="changelog-release">
+        <div className="changelog-release-heading">
+          <h2>v0.1.0-beta.2 <span>Beta 2</span></h2>
           <time dateTime="2026-12-24">December 24, 2026</time>
         </div>
         <p>Second public beta of Terminote: recursive split panes, customizable fonts with JetBrainsMono Nerd Font default, local-first note images, and dynamic tables.</p>

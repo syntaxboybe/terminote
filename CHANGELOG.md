@@ -2,6 +2,18 @@
 
 Notable changes to Terminote are documented here. Versions follow Semantic Versioning prerelease conventions.
 
+## [0.1.0-beta.3] - 2026-12-24
+
+Third public beta release focused on cleaner note cards and folder tree reliability.
+
+### Changed
+- Simplified note list cards and Kanban board cards to display only the note title, status dot/label (`Active`, `In-progress`, `Done`, `Archived`), and formatted date & time (`Dec 24 · 09:57 AM`), removing body preview snippets and `#tags` from cards and preventing hover actions from overlapping timestamps.
+
+### Fixed
+- **Folder tree connectors:** fixed uneven vertical gaps and dash/thickness mismatches across rows and browser zoom levels by removing accidental bottom padding from `.folder-row`, setting exact `36px` (`6 × 6px` dash period) row height, and unifying parent stems and child branches into matching `18 × 36` SVG strokes (`stroke-dasharray: 4 2`, `stroke-linecap: butt`).
+- **Sub-folder placement & tree integrity:** normalized folder hierarchy across create, rename, drag-reorder, load, cross-tab sync, and Markdown/JSON imports so sub-folders always stay grouped directly beneath their parent and already-detached saved folders self-heal on load.
+- **Multi-segment folder paths & hidden parents:** creating nested names with `/` (e.g. `2026/Q4`) now auto-creates and expands missing intermediate ancestor folders, and hiding a parent folder hides all of its descendants cleanly.
+
 ## [0.1.0-beta.2] - 2026-12-24
 
 Second public beta release featuring recursive split panes, customizable monospace fonts, local-first note images, and adaptive dynamic tables.
