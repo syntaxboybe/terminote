@@ -16,6 +16,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  document.documentElement.style.removeProperty('--app-font-family')
 })
 
 describe('modal accessibility', () => {
@@ -98,6 +99,7 @@ describe('modal accessibility', () => {
     expect(screen.getByRole('button', { name: 'Workspace panes' }).textContent).toBe('[workspace]')
     expect(screen.getByRole('button', { name: 'Keyboard shortcuts' }).textContent).toBe('[help]')
     expect(screen.getByRole('button', { name: 'Choose theme' }).textContent).toBe('[palette]')
+    expect(screen.getByRole('button', { name: 'Choose font' }).textContent).toBe('[font]')
     expect(screen.getByRole('button', { name: 'Import and export' }).textContent).toBe('[io]')
     expect(screen.getByRole('button', { name: 'New note' }).textContent).toBe('[new]')
     expect(screen.getByRole('button', { name: 'Select notes' }).textContent).toBe('[check]')
@@ -288,6 +290,7 @@ describe('modal accessibility', () => {
     expect(screen.getByRole('button', { name: 'Board view' }).querySelector('.mnemonic-key')?.textContent).toBe('b')
     expect(screen.getByRole('button', { name: 'Select notes' }).querySelector('.mnemonic-key')?.textContent).toBe('c')
     expect(screen.getByRole('button', { name: 'Choose theme' }).querySelector('.mnemonic-key')?.textContent).toBe('p')
+    expect(screen.getByRole('button', { name: 'Choose font' }).querySelector('.mnemonic-key')?.textContent).toBe('o')
     expect(screen.getByRole('button', { name: 'Import and export' }).querySelector('.mnemonic-key')?.textContent).toBe('i')
     expect(screen.getByRole('button', { name: 'All notes' }).querySelector('.mnemonic-key')?.textContent).toBe('a')
     expect(screen.getByRole('button', { name: 'Trash' }).querySelector('.mnemonic-key')?.textContent).toBe('t')
@@ -394,5 +397,80 @@ describe('modal accessibility', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(document.querySelector('.backup-menu')).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Import and export' }))
+  })
+
+  it('defaults to JetBrainsMono Nerd Font and supports keyboard, preset, and custom font selection', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    const user = userEvent.setup()
+    const { unmount } = render(<App />)
+
+    expect(document.documentElement.style.getPropertyValue('--app-font-family')).toContain('"JetBrainsMono Nerd Font"')
+
+    // Shift+O opens font menu and closes other topbar menus
+    fireEvent.keyDown(document, { key: 'P', shiftKey: true })
+    expect(document.querySelector('.theme-menu')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'O', shiftKey: true })
+    expect(document.querySelector('.theme-menu')).toBeNull()
+    const fontMenu = document.querySelector<HTMLElement>('.font-menu')!
+    expect(fontMenu).toBeTruthy()
+
+    const fontItems = within(fontMenu).getAllByRole('menuitem')
+    expect(fontItems).toHaveLength(7)
+    expect(fontItems[0].className).toContain('selected')
+    await waitFor(() => expect(document.activeElement).toBe(fontItems[0]))
+
+    // Axe audit with font menu open
+    const audit = await axe.run(document.body)
+    expect(audit.violations).toEqual([])
+
+    // Arrow navigation + Enter selects IBM Plex Mono
+    fireEvent.keyDown(document, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(fontItems[1])
+    fireEvent.keyDown(document, { key: 'Enter' })
+    expect(document.querySelector('.font-menu')).toBeNull()
+    expect(document.documentElement.style.getPropertyValue('--app-font-family')).toContain('"IBM Plex Mono"')
+    expect(localStorage.getItem('terminote.font.v1')).toBe(JSON.stringify({ kind: 'preset', id: 'ibm-plex-mono' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Choose font' }))
+
+    // Reopen and press '3' shortcut directly -> Fira Code
+    fireEvent.keyDown(document, { key: 'O', shiftKey: true })
+    fireEvent.keyDown(document, { key: '3' })
+    expect(document.querySelector('.font-menu')).toBeNull()
+    expect(document.documentElement.style.getPropertyValue('--app-font-family')).toContain('"Fira Code"')
+
+    // Reopen, test blank submit is a no-op, then apply custom font name containing shortcut chars (j/k/h/1)
+    fireEvent.keyDown(document, { key: 'O', shiftKey: true })
+    const customInput = screen.getByRole('textbox', { name: 'Custom font family' })
+    await user.click(customInput)
+    await user.keyboard('{Enter}')
+    expect(document.querySelector('.font-menu')).toBeTruthy()
+    expect(document.documentElement.style.getPropertyValue('--app-font-family')).toContain('"Fira Code"')
+
+    await user.type(customInput, 'Hack1 jk')
+    expect(document.querySelector('.font-menu')).toBeTruthy()
+    await user.keyboard('{Enter}')
+    expect(document.querySelector('.font-menu')).toBeNull()
+    expect(document.documentElement.style.getPropertyValue('--app-font-family')).toBe(
+      '"Hack1 jk", "JetBrainsMono Nerd Font", "JetBrainsMono NF", monospace',
+    )
+    expect(localStorage.getItem('terminote.font.v1')).toBe(JSON.stringify({ kind: 'custom', name: 'Hack1 jk' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Choose font' }))
+
+    // Reopen with custom font active focuses input and Escape closes cleanly
+    fireEvent.keyDown(document, { key: 'O', shiftKey: true })
+    const reopenedInput = screen.getByRole('textbox', { name: 'Custom font family' }) as HTMLInputElement
+    await waitFor(() => expect(document.activeElement).toBe(reopenedInput))
+    expect(reopenedInput.value).toBe('Hack1 jk')
+    fireEvent.keyDown(reopenedInput, { key: 'Escape' })
+    expect(document.querySelector('.font-menu')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Choose font' }))
+
+    // Persists across remount
+    unmount()
+    document.documentElement.style.removeProperty('--app-font-family')
+    render(<App />)
+    expect(document.documentElement.style.getPropertyValue('--app-font-family')).toBe(
+      '"Hack1 jk", "JetBrainsMono Nerd Font", "JetBrainsMono NF", monospace',
+    )
   })
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent, CSSProperties, DragEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import type { ChangeEvent, CSSProperties, DragEvent, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import './App.css'
 import './theme-overrides.css'
 import './theme-picker-overrides.css'
@@ -32,6 +32,8 @@ import {
 } from './paneTree'
 import type { PaneKind, PaneLeaf, PaneNode, SplitDirection } from './paneTree'
 import { APP_VERSION } from './version'
+import { FONT_PRESETS, loadFontPreference, resolveFontStack, sanitizeCustomFontName, saveFontPreference } from './fonts'
+import type { FontPreference } from './fonts'
 
 type ViewMode = 'list' | 'kanban'
 
@@ -98,8 +100,8 @@ function formatStatusLabel(status: NoteStatus) {
   return status === 'active' ? 'Active' : status === 'in-progress' ? 'In-progress' : status === 'done' ? 'Done' : 'Archived'
 }
 
-function renderMnemonicLabel(label: string) {
-  return <>[<span className="mnemonic-key">{label[0]}</span>{label.slice(1)}]</>
+function renderMnemonicLabel(label: string, mnemonicIndex = 0) {
+  return <>[{label.slice(0, mnemonicIndex)}<span className="mnemonic-key">{label[mnemonicIndex]}</span>{label.slice(mnemonicIndex + 1)}]</>
 }
 
 function highlightMatches(text: string, query: string): ReactNode {
@@ -121,6 +123,11 @@ function App() {
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved')
   const [mobileNav, setMobileNav] = useState(false)
   const [theme, setTheme] = useState<Theme>(loadTheme)
+  const [fontPref, setFontPref] = useState<FontPreference>(() => loadFontPreference())
+  const [customFontInput, setCustomFontInput] = useState<string>(() => {
+    const initial = loadFontPreference()
+    return initial.kind === 'custom' ? initial.name : ''
+  })
   const [viewMode, setViewMode] = useState<ViewMode>('list')
   const [paneTree, setPaneTree] = useState<PaneNode>(() => loadPaneTree(localStorage, PANES_KEY, loadNotes()[0]?.id ?? ''))
   const [focusedPaneId, setFocusedPaneId] = useState<string>(() => {
@@ -149,6 +156,7 @@ function App() {
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
   const [paneContextMenu, setPaneContextMenu] = useState<{ paneId: string; x: number; y: number } | null>(null)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+  const [fontMenuOpen, setFontMenuOpen] = useState(false)
   const [backupMenuOpen, setBackupMenuOpen] = useState(false)
   const [folderMenuOpen, setFolderMenuOpen] = useState<string | null>(null)
   const [bulkState, setBulkState] = useState<{ scope: string; active: boolean; ids: string[] }>({ scope: 'All notes', active: false, ids: [] })
@@ -217,6 +225,10 @@ function App() {
   }, [])
   useEffect(() => localStorage.setItem(FOLDER_KEY, JSON.stringify(folders)), [folders])
   useEffect(() => localStorage.setItem(THEME_KEY, theme), [theme])
+  useEffect(() => {
+    saveFontPreference(fontPref)
+    document.documentElement.style.setProperty('--app-font-family', resolveFontStack(fontPref))
+  }, [fontPref])
   useEffect(() => localStorage.setItem(PANES_KEY, JSON.stringify(paneTree)), [paneTree])
   useEffect(() => localStorage.setItem(HIDDEN_FOLDERS_KEY, JSON.stringify(hiddenFolders)), [hiddenFolders])
   useEffect(() => {
@@ -411,6 +423,29 @@ function App() {
     }
   }, [themeMenuOpen])
 
+  const isCustomFont = fontPref.kind === 'custom'
+  useEffect(() => {
+    if (!fontMenuOpen) return
+    const focusTimer = window.setTimeout(() => {
+      if (isCustomFont) {
+        document.querySelector<HTMLInputElement>('.font-custom-form input')?.focus()
+        return
+      }
+      const selectedItem = document.querySelector<HTMLElement>('.font-menu [role="menuitem"].selected')
+      ;(selectedItem ?? document.querySelector<HTMLElement>('.font-menu [role="menuitem"]'))?.focus()
+    }, 0)
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.font-picker')) {
+        setFontMenuOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () => {
+      window.clearTimeout(focusTimer)
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+    }
+  }, [fontMenuOpen, isCustomFont])
+
   useEffect(() => {
     if (!backupMenuOpen) return
     const focusTimer = window.setTimeout(() => {
@@ -549,7 +584,7 @@ function App() {
       if (!event.shiftKey) return
     }
 
-    if (workspaceMenuOpen && !(event.shiftKey && (key === 'p' || key === 'i'))) {
+    if (workspaceMenuOpen && !(event.shiftKey && (key === 'p' || key === 'o' || key === 'i'))) {
       if (key === 'Escape' || key === 'ArrowLeft' || (!event.shiftKey && key === 'h') || (event.shiftKey && key === 'w')) {
         event.preventDefault()
         event.stopPropagation()
@@ -580,7 +615,7 @@ function App() {
       if (!event.shiftKey) return
     }
 
-    if (themeMenuOpen && !(event.shiftKey && (key === 'i' || key === 'w'))) {
+    if (themeMenuOpen && !(event.shiftKey && (key === 'o' || key === 'i' || key === 'w'))) {
       if (key === 'Escape' || key === 'ArrowLeft' || (!event.shiftKey && key === 'h') || (event.shiftKey && key === 'p')) {
         event.preventDefault()
         event.stopPropagation()
@@ -616,7 +651,52 @@ function App() {
       if (!event.shiftKey) return
     }
 
-    if (backupMenuOpen && !(event.shiftKey && (key === 'p' || key === 'w'))) {
+    if (fontMenuOpen && !(event.shiftKey && (key === 'p' || key === 'i' || key === 'w'))) {
+      if (key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setFontMenuOpen(false)
+        document.querySelector<HTMLElement>('.font-trigger')?.focus()
+        return
+      }
+      if (event.target instanceof HTMLInputElement) return
+      if (key === 'ArrowLeft' || (!event.shiftKey && key === 'h') || (event.shiftKey && key === 'o')) {
+        event.preventDefault()
+        event.stopPropagation()
+        setFontMenuOpen(false)
+        document.querySelector<HTMLElement>('.font-trigger')?.focus()
+        return
+      }
+      const menuItems = [...document.querySelectorAll<HTMLElement>('.font-menu [role="menuitem"]')]
+      if (key === 'ArrowDown' || key === 'j' || key === 'ArrowUp' || key === 'k' || key === 'Home' || key === 'End') {
+        event.preventDefault()
+        event.stopPropagation()
+        stepMenuFocus(menuItems)
+        return
+      }
+      if (key === 'Enter' || key === ' ') {
+        const active = document.activeElement as HTMLElement | null
+        if (active?.closest('.font-custom-form')) return
+        event.preventDefault()
+        event.stopPropagation()
+        activateMenuItem(active && menuItems.includes(active) ? active : menuItems[0])
+        return
+      }
+      if (!event.shiftKey && /^[1-9]$/.test(key)) {
+        const index = Number(key) - 1
+        if (FONT_PRESETS[index]) {
+          event.preventDefault()
+          event.stopPropagation()
+          setFontPref({ kind: 'preset', id: FONT_PRESETS[index].id })
+          setFontMenuOpen(false)
+          document.querySelector<HTMLElement>('.font-trigger')?.focus()
+        }
+        return
+      }
+      if (!event.shiftKey) return
+    }
+
+    if (backupMenuOpen && !(event.shiftKey && (key === 'p' || key === 'o' || key === 'w'))) {
       if (key === 'Escape' || key === 'ArrowLeft' || (!event.shiftKey && key === 'h') || (event.shiftKey && key === 'i')) {
         event.preventDefault()
         event.stopPropagation()
@@ -684,6 +764,7 @@ function App() {
       setWorkspaceMenuOpen(false)
       setPaneContextMenu(null)
       setThemeMenuOpen(false)
+      setFontMenuOpen(false)
       setBackupMenuOpen(false)
       editorHandlesRef.current.forEach((handle) => handle.closeMenus())
       setFolderMenuOpen(null)
@@ -697,10 +778,11 @@ function App() {
     if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
       if (key === 'f') { event.preventDefault(); cyclePaneFocus(); return }
       if (key === 'm') { event.preventDefault(); setVimMode((mode) => mode === 'normal' ? 'insert' : 'normal'); return }
-      if (key === 'w') { event.preventDefault(); setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setWorkspaceMenuOpen((value) => !value); return }
+      if (key === 'w') { event.preventDefault(); setThemeMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setWorkspaceMenuOpen((value) => !value); return }
       if (key === 'h') { event.preventDefault(); setKeybindHelp(true); return }
-      if (key === 'p') { event.preventDefault(); setWorkspaceMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setThemeMenuOpen((value) => !value); return }
-      if (key === 'i') { event.preventDefault(); setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((value) => !value); return }
+      if (key === 'p') { event.preventDefault(); setWorkspaceMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setThemeMenuOpen((value) => !value); return }
+      if (key === 'o') { event.preventDefault(); setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); if (!fontMenuOpen) setCustomFontInput(fontPref.kind === 'custom' ? fontPref.name : ''); setFontMenuOpen(!fontMenuOpen); return }
+      if (key === 'i') { event.preventDefault(); setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((value) => !value); return }
       if (key === 'n') { event.preventDefault(); createNote(); return }
       if (key === 'a') { event.preventDefault(); setFolderFilter('All notes'); focusPaneKind('sidebar'); focusSidebarItem('All notes'); return }
       if (key === 't') { event.preventDefault(); setFolderFilter('Trash'); focusPaneKind('sidebar'); focusSidebarItem('Trash'); return }
@@ -1039,6 +1121,7 @@ function App() {
     event.stopPropagation()
     setWorkspaceMenuOpen(false)
     setThemeMenuOpen(false)
+    setFontMenuOpen(false)
     setBackupMenuOpen(false)
     setFolderMenuOpen(null)
     const x = Math.max(8, Math.min(event.clientX, window.innerWidth - 220))
@@ -1703,10 +1786,11 @@ function App() {
         <label className="search"><span aria-hidden="true">⌕</span><input aria-label="Search notes" ref={searchInputRef} onFocus={() => setVimMode('insert')} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search notes & folders" />{query ? <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}>[clear]</button> : <kbd>[ctrl k]</kbd>}</label>
         <div className="top-actions">
           <button className="text-button pane-focus-button" data-tooltip={`Focus: ${paneFocus} (Shift+F)`} aria-label={`Focus ${paneFocus} pane`} onClick={cyclePaneFocus}>{renderMnemonicLabel('focus')}</button><button className={`text-button vim-mode-button ${vimMode}`} data-tooltip={`Vim mode: ${vimMode} (Shift+M)`} aria-label={`Switch to ${vimMode === 'normal' ? 'insert' : 'normal'} mode`} onClick={() => setVimMode((mode) => mode === 'normal' ? 'insert' : 'normal')}>{renderMnemonicLabel(`mode: ${vimMode}`)}</button>
-          <div className="workspace-menu-wrap"><button className={`text-button workspace-menu-trigger ${activeZoomedLeaf ? 'active' : ''}`} data-tooltip={activeZoomedLeaf ? 'Workspace panes · zoomed (Shift+W)' : 'Workspace panes (Shift+W)'} aria-label="Workspace panes" aria-expanded={workspaceMenuOpen} onClick={() => { setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setWorkspaceMenuOpen((open) => !open) }}>{renderMnemonicLabel(activeZoomedLeaf ? 'workspace*' : 'workspace')}</button>{workspaceMenuOpen && <div className="action-menu workspace-menu" role="menu" aria-label="Workspace panes">{workspaceMenuItems.map((item, index) => <button key={item.key} role="menuitem" className={item.danger ? 'danger' : undefined} aria-label={item.ariaLabel} disabled={item.disabled} onClick={item.onSelect}><span>{item.label}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
+          <div className="workspace-menu-wrap"><button className={`text-button workspace-menu-trigger ${activeZoomedLeaf ? 'active' : ''}`} data-tooltip={activeZoomedLeaf ? 'Workspace panes · zoomed (Shift+W)' : 'Workspace panes (Shift+W)'} aria-label="Workspace panes" aria-expanded={workspaceMenuOpen} onClick={() => { setThemeMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setWorkspaceMenuOpen((open) => !open) }}>{renderMnemonicLabel(activeZoomedLeaf ? 'workspace*' : 'workspace')}</button>{workspaceMenuOpen && <div className="action-menu workspace-menu" role="menu" aria-label="Workspace panes">{workspaceMenuItems.map((item, index) => <button key={item.key} role="menuitem" className={item.danger ? 'danger' : undefined} aria-label={item.ariaLabel} disabled={item.disabled} onClick={item.onSelect}><span>{item.label}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
           <button className="text-button help-button" data-tooltip="Keyboard shortcuts (Shift+H)" aria-label="Keyboard shortcuts" onClick={() => setKeybindHelp(true)}>{renderMnemonicLabel('help')}</button>
-          <div className={`theme-picker ${themeMenuOpen ? 'open' : ''}`}><button className="theme-trigger" data-tooltip="Choose theme (Shift+P)" aria-label="Choose theme" aria-expanded={themeMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setThemeMenuOpen((value) => !value) }}>{renderMnemonicLabel('palette')}</button>{themeMenuOpen && <div className="theme-menu" role="menu" aria-label="Choose theme">{themes.map((item, index) => <button key={item.value} className={theme === item.value ? 'selected' : ''} role="menuitem" aria-label={item.label} onClick={() => { setTheme(item.value); setThemeMenuOpen(false) }}><span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
-          <div className="backup-menu-wrap"><button className="kebab-button backup-menu-trigger" data-tooltip="Import and export (Shift+I)" aria-label="Import and export" aria-expanded={backupMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((open) => !open) }}>{renderMnemonicLabel('io')}</button>{backupMenuOpen && <div className="action-menu backup-menu" role="menu" aria-label="Import and export"><button role="menuitem" aria-label="Export Markdown ZIP" onClick={() => { exportMarkdownZip(); setBackupMenuOpen(false) }}><span>[export markdown zip]</span><kbd>1</kbd></button><label className="backup-import" role="menuitem" aria-label="Import Markdown files" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import markdown files]</span><kbd>2</kbd><input aria-label="Choose Markdown files" type="file" accept=".md,text/markdown,text/plain" multiple onChange={(event) => { importMarkdownFiles(event); setBackupMenuOpen(false) }} /></label><div className="menu-separator" role="separator" /><button role="menuitem" aria-label="Export JSON backup" onClick={() => { exportNotes(); setBackupMenuOpen(false) }}><span>[export json backup]</span><kbd>3</kbd></button><label className="backup-import" role="menuitem" aria-label="Import JSON backup" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import json backup]</span><kbd>4</kbd><input aria-label="Choose JSON backup" type="file" accept="application/json" onChange={(event) => { importNotes(event); setBackupMenuOpen(false) }} /></label></div>}</div>
+          <div className={`theme-picker ${themeMenuOpen ? 'open' : ''}`}><button className="theme-trigger" data-tooltip="Choose theme (Shift+P)" aria-label="Choose theme" aria-expanded={themeMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setThemeMenuOpen((value) => !value) }}>{renderMnemonicLabel('palette')}</button>{themeMenuOpen && <div className="theme-menu" role="menu" aria-label="Choose theme">{themes.map((item, index) => <button key={item.value} className={theme === item.value ? 'selected' : ''} role="menuitem" aria-label={item.label} onClick={() => { setTheme(item.value); setThemeMenuOpen(false) }}><span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
+          <div className={`font-picker ${fontMenuOpen ? 'open' : ''}`}><button className="font-trigger" data-tooltip="Choose font (Shift+O)" aria-label="Choose font" aria-expanded={fontMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); if (!fontMenuOpen) setCustomFontInput(fontPref.kind === 'custom' ? fontPref.name : ''); setFontMenuOpen(!fontMenuOpen) }}>{renderMnemonicLabel('font', 1)}</button>{fontMenuOpen && <div className="font-menu"><div className="font-menu-list" role="menu" aria-label="Choose font">{FONT_PRESETS.map((item, index) => <button key={item.id} className={fontPref.kind === 'preset' && fontPref.id === item.id ? 'selected' : ''} role="menuitem" aria-label={item.label} style={{ fontFamily: item.stack }} onClick={() => { setFontPref({ kind: 'preset', id: item.id }); setFontMenuOpen(false); document.querySelector<HTMLElement>('.font-trigger')?.focus() }}><span>{`[${item.label.toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div><div className="menu-separator" role="separator" /><form className="font-custom-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const safeName = sanitizeCustomFontName(customFontInput); if (!safeName) return; setFontPref({ kind: 'custom', name: safeName }); setCustomFontInput(safeName); setFontMenuOpen(false); document.querySelector<HTMLElement>('.font-trigger')?.focus() }}><input type="text" aria-label="Custom font family" placeholder="Custom font..." value={customFontInput} onChange={(event) => setCustomFontInput(event.target.value)} /><button type="submit" aria-label="Apply custom font" className={fontPref.kind === 'custom' ? 'selected' : ''}>[apply]</button></form></div>}</div>
+          <div className="backup-menu-wrap"><button className="kebab-button backup-menu-trigger" data-tooltip="Import and export (Shift+I)" aria-label="Import and export" aria-expanded={backupMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((open) => !open) }}>{renderMnemonicLabel('io')}</button>{backupMenuOpen && <div className="action-menu backup-menu" role="menu" aria-label="Import and export"><button role="menuitem" aria-label="Export Markdown ZIP" onClick={() => { exportMarkdownZip(); setBackupMenuOpen(false) }}><span>[export markdown zip]</span><kbd>1</kbd></button><label className="backup-import" role="menuitem" aria-label="Import Markdown files" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import markdown files]</span><kbd>2</kbd><input aria-label="Choose Markdown files" type="file" accept=".md,text/markdown,text/plain" multiple onChange={(event) => { importMarkdownFiles(event); setBackupMenuOpen(false) }} /></label><div className="menu-separator" role="separator" /><button role="menuitem" aria-label="Export JSON backup" onClick={() => { exportNotes(); setBackupMenuOpen(false) }}><span>[export json backup]</span><kbd>3</kbd></button><label className="backup-import" role="menuitem" aria-label="Import JSON backup" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import json backup]</span><kbd>4</kbd><input aria-label="Choose JSON backup" type="file" accept="application/json" onChange={(event) => { importNotes(event); setBackupMenuOpen(false) }} /></label></div>}</div>
           <button className="primary-button" data-tooltip="New note (Shift+N)" aria-label="New note" onClick={() => createNote()}>{renderMnemonicLabel('new')}</button>
         </div>
       </header>
@@ -1738,7 +1822,7 @@ function App() {
       )}
       {confirmation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmation(null) }}><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-copy"><p className="modal-eyebrow">confirmation required</p><h2 id="confirm-title">{confirmation.title}</h2><p>{confirmation.message}</p></div><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setConfirmation(null)}><span>[cancel]</span><kbd>n</kbd></button><button className="modal-confirm" aria-label={confirmation.confirmLabel} onClick={() => { confirmation.onConfirm(); setConfirmation(null) }}><span>{`[${confirmation.confirmLabel.toLowerCase()}]`}</span><kbd>y</kbd></button></div></section></div>}
       {renameTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRenameTarget(null) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="rename-title">Rename folder</h2><p>{renameTarget.includes('/') ? `Choose a new name inside ${renameTarget.slice(0, renameTarget.lastIndexOf('/'))}.` : 'Choose a new name for this folder.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitRename() } if (event.key === 'Escape') setRenameTarget(null) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setRenameTarget(null)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label="Rename folder" onClick={submitRename}><span>[rename folder]</span><kbd>enter</kbd></button></div></section></div>}
-      {keybindHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeybindHelp(false) }}><section className="keybind-modal" role="dialog" aria-modal="true" aria-labelledby="keybind-title" onKeyDown={(event) => { if (event.key === 'Escape') setKeybindHelp(false) }}><div className="modal-copy"><p className="modal-eyebrow">terminal workflow</p><h2 id="keybind-title">Keyboard shortcuts</h2><p>Shortcuts are case-insensitive. Press lowercase keys; Shift is not required. Normal mode controls panes, Insert mode lets you type.</p></div><div className="keybind-list"><span><kbd>Esc</kbd></span><span>Enter Normal mode</span><span><kbd>i</kbd> or <kbd>I</kbd> / click editor</span><span>Enter Insert mode</span><span><kbd>h</kbd> / <kbd>←</kbd> · <kbd>l</kbd> / <kbd>→</kbd></span><span>Focus previous / next pane or modal action</span><span><kbd>|</kbd> or <kbd>\</kbd> · <kbd>-</kbd></span><span>Split focused pane right / down</span><span><kbd>z</kbd> · <kbd>q</kbd></span><span>Zoom focused pane / close focused pane</span><span><kbd>[</kbd> / <kbd>]</kbd> · <kbd>Shift ←</kbd> / <kbd>Shift →</kbd></span><span>Shrink / grow focused pane</span><span><kbd>=</kbd></span><span>Reset pane layout</span><span><kbd>j</kbd> / <kbd>↓</kbd> · <kbd>k</kbd> / <kbd>↑</kbd></span><span>Move down / up through notes or folders</span><span><kbd>Enter</kbd> / <kbd>e</kbd></span><span>Edit selected note</span><span><kbd>p</kbd> or <kbd>P</kbd></span><span>Preview selected note</span><span><kbd>Shift S</kbd></span><span>Focus note status (use ← / → to change)</span><span><kbd>n</kbd> or <kbd>N</kbd></span><span>New note</span><span><kbd>d</kbd> or <kbd>D</kbd></span><span>Delete selected note(s) or focused folder</span><span><kbd>x</kbd> / <kbd>Space</kbd></span><span>Toggle note in bulk selection (note list)</span><span><kbd>m</kbd></span><span>Open / close folder actions menu</span><span><kbd>a</kbd> / <kbd>s</kbd> / <kbd>r</kbd> / <kbd>v</kbd> / <kbd>.</kbd></span><span>Folder: new / sub-folder / rename / hide / toggle hidden</span><span><kbd>y</kbd> / <kbd>n</kbd></span><span>Confirm / cancel in confirmation dialog</span><span><kbd>/</kbd> or <kbd>Ctrl K</kbd></span><span>Focus search</span><span><kbd>Shift + highlighted letter</kbd></span><span>Trigger topbar, sidebar &amp; list buttons (F/M/W/H/P/I/N/A/T/U/D/R/E/C/L/B)</span><span><kbd>?</kbd> or <kbd>Shift H</kbd></span><span>Show this help</span></div><div className="modal-actions"><button className="modal-confirm" aria-label="Close" onClick={() => setKeybindHelp(false)}><span>[close]</span><kbd>esc</kbd></button></div></section></div>}
+      {keybindHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeybindHelp(false) }}><section className="keybind-modal" role="dialog" aria-modal="true" aria-labelledby="keybind-title" onKeyDown={(event) => { if (event.key === 'Escape') setKeybindHelp(false) }}><div className="modal-copy"><p className="modal-eyebrow">terminal workflow</p><h2 id="keybind-title">Keyboard shortcuts</h2><p>Shortcuts are case-insensitive. Press lowercase keys; Shift is not required. Normal mode controls panes, Insert mode lets you type.</p></div><div className="keybind-list"><span><kbd>Esc</kbd></span><span>Enter Normal mode</span><span><kbd>i</kbd> or <kbd>I</kbd> / click editor</span><span>Enter Insert mode</span><span><kbd>h</kbd> / <kbd>←</kbd> · <kbd>l</kbd> / <kbd>→</kbd></span><span>Focus previous / next pane or modal action</span><span><kbd>|</kbd> or <kbd>\</kbd> · <kbd>-</kbd></span><span>Split focused pane right / down</span><span><kbd>z</kbd> · <kbd>q</kbd></span><span>Zoom focused pane / close focused pane</span><span><kbd>[</kbd> / <kbd>]</kbd> · <kbd>Shift ←</kbd> / <kbd>Shift →</kbd></span><span>Shrink / grow focused pane</span><span><kbd>=</kbd></span><span>Reset pane layout</span><span><kbd>j</kbd> / <kbd>↓</kbd> · <kbd>k</kbd> / <kbd>↑</kbd></span><span>Move down / up through notes or folders</span><span><kbd>Enter</kbd> / <kbd>e</kbd></span><span>Edit selected note</span><span><kbd>p</kbd> or <kbd>P</kbd></span><span>Preview selected note</span><span><kbd>Shift S</kbd></span><span>Focus note status (use ← / → to change)</span><span><kbd>n</kbd> or <kbd>N</kbd></span><span>New note</span><span><kbd>d</kbd> or <kbd>D</kbd></span><span>Delete selected note(s) or focused folder</span><span><kbd>x</kbd> / <kbd>Space</kbd></span><span>Toggle note in bulk selection (note list)</span><span><kbd>m</kbd></span><span>Open / close folder actions menu</span><span><kbd>a</kbd> / <kbd>s</kbd> / <kbd>r</kbd> / <kbd>v</kbd> / <kbd>.</kbd></span><span>Folder: new / sub-folder / rename / hide / toggle hidden</span><span><kbd>y</kbd> / <kbd>n</kbd></span><span>Confirm / cancel in confirmation dialog</span><span><kbd>/</kbd> or <kbd>Ctrl K</kbd></span><span>Focus search</span><span><kbd>Shift + highlighted letter</kbd></span><span>Trigger topbar, sidebar &amp; list buttons (F/M/W/H/P/O/I/N/A/T/U/D/R/E/C/L/B)</span><span><kbd>?</kbd> or <kbd>Shift H</kbd></span><span>Show this help</span></div><div className="modal-actions"><button className="modal-confirm" aria-label="Close" onClick={() => setKeybindHelp(false)}><span>[close]</span><kbd>esc</kbd></button></div></section></div>}
       {newFolderOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setNewFolderOpen(false) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="new-folder-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="new-folder-title">{newFolderParent ? 'Create sub-folder' : 'Create folder'}</h2><p>{newFolderParent ? `New folder inside ${newFolderParent}.` : 'Give your new folder a clear name.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={newFolderValue} placeholder="e.g. Research" onChange={(event) => setNewFolderValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') submitNewFolder(); if (event.key === 'Escape') setNewFolderOpen(false) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setNewFolderOpen(false)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label={newFolderParent ? 'Create sub-folder' : 'Create folder'} onClick={submitNewFolder}><span>{newFolderParent ? '[create sub-folder]' : '[create folder]'}</span><kbd>enter</kbd></button></div></section></div>}
     </main>
   )

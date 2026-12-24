@@ -1,5 +1,5 @@
 :root {
-  font-family: "IBM Plex Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  font-family: var(--app-font-family, "JetBrainsMono Nerd Font", "JetBrainsMono NF", "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace);
   color: #c8d3c0;
   background: #090d0b;
   font-synthesis: none;
