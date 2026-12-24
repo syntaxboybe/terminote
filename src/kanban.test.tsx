@@ -78,4 +78,33 @@ describe('kanban drag indicator', () => {
     const titles = [...inProgressColumn.querySelectorAll('.kanban-card strong')].map((el) => el.textContent)
     expect(titles).toEqual(['Second note', 'First note', 'Third note'])
   })
+
+  it('shows only title, status, and date & time on board cards without body content or tags', () => {
+    const richNotes = [
+      {
+        id: 'k1',
+        title: 'Board Ledger',
+        body: '+---+---+\n| A | B |\nSecret board body',
+        folder: 'Inbox',
+        tags: ['finance'],
+        status: 'in-progress',
+        createdAt: 1,
+        updatedAt: new Date(2026, 11, 24, 9, 57).getTime(),
+      },
+    ]
+    localStorage.setItem('terminote.notes.v1', JSON.stringify(richNotes))
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Board view' }))
+    const card = document.querySelector<HTMLElement>('.kanban-card')!
+    expect(card).toBeTruthy()
+    expect(card.querySelector('strong')?.textContent).toBe('Board Ledger')
+    expect(card.querySelector('p')).toBeNull()
+    expect(card.textContent).not.toContain('Secret board body')
+    expect(card.textContent).not.toContain('#finance')
+    expect(card.querySelector('.note-status')?.textContent).toBe('In-progress')
+    const timeText = card.querySelector('time')?.textContent ?? ''
+    expect(timeText).toMatch(/Dec\s+24/i)
+    expect(timeText).toMatch(/\d{1,2}:\d{2}/)
+  })
 })
