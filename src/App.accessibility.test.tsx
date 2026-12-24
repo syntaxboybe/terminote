@@ -475,4 +475,31 @@ describe('modal accessibility', () => {
       '"Hack1 jk", "JetBrainsMono Nerd Font", "JetBrainsMono NF", monospace',
     )
   })
+
+  it('shows only note title, status, and date & time in note list cards without body content', async () => {
+    const richNote = {
+      ...savedNote,
+      title: 'Quarterly Ledger',
+      body: '+---+---+\n| A | B |\n+---+---+\nSecret body snippet',
+      tags: ['finance', 'q4'],
+      status: 'in-progress' as const,
+      updatedAt: new Date(2026, 11, 24, 9, 57).getTime(),
+    }
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([richNote]))
+    render(<App />)
+
+    const card = document.querySelector<HTMLElement>('.note-card')!
+    expect(card).toBeTruthy()
+    expect(card.querySelector('strong')?.textContent).toBe('Quarterly Ledger')
+    expect(card.querySelector('p')).toBeNull()
+    expect(card.textContent).not.toContain('Secret body snippet')
+    expect(card.textContent).not.toContain('+---+')
+    expect(card.textContent).not.toContain('#finance')
+    expect(card.querySelector('.note-status')?.textContent).toBe('In-progress')
+    const timeText = card.querySelector('time')?.textContent ?? ''
+    expect(timeText).toMatch(/Dec\s+24/i)
+    expect(timeText).toMatch(/\d{1,2}:\d{2}/)
+
+    expect((await axe.run(document.body)).violations).toEqual([])
+  })
 })
