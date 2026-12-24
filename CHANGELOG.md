@@ -2,6 +2,29 @@
 
 Notable changes to Terminote are documented here. Versions follow Semantic Versioning prerelease conventions.
 
+## [0.1.0-beta.2] - 2026-12-24
+
+Second public beta release featuring recursive split panes, customizable monospace fonts, local-first note images, and adaptive dynamic tables.
+
+### Added
+- **Split panes workspace:** recursive binary split-pane tiling for Folders, Note list, and multiple independent Note editors, controlled via the `[workspace]` (`Shift+W`) menu, right-click pane context menu, draggable/keyboard-resizable dividers, and Normal-mode shortcuts (`|`/`\`, `-`, `z`, `q`, `[`/`]`, `=`).
+- **Font picker (`[font]`, `Shift+O`):** 7 curated local monospace presets with **JetBrainsMono Nerd Font** as the default font, an inline custom font family input, keyboard navigation (`1`–`7`, arrows/`j`/`k`, `Enter`, `Esc`), and `localStorage` persistence (`terminote.font.v1`).
+- **Note image support:** paste images from clipboard (`Ctrl+V`), upload via editor `[image]` button, or drag-and-drop onto the editor; stored offline in IndexedDB (`terminote-media`, with in-memory fallback) using clean `terminote-img://<id>` Markdown links.
+- **Image preview, thumbnail strip & copy-out:** compact Edit-mode `.note-images-strip` with thumbnails, `[copy]`, and `[remove]`; safe Preview `<figure>` rendering (`referrerPolicy="no-referrer"`, SVG/script blocked) with `[copy]` to clipboard; automatic orphan image cleanup on remove, permanent delete, and Empty Trash.
+- **Image-aware backups & exports:** optional `images` map in v1 JSON backups, `assets/` bundling in Markdown ZIP exports, `.md` and `.zip` import restoration (extracting inline raster data URLs and relative ZIP assets), and self-contained inline data-URL single-note `.md` exports.
+- **Dynamic tables:** parses ASCII grid (`+---+`), Unicode box-drawing (`┌───┐`/`╔═══╗`/`╭───╮`), and GFM pipe (`|---|` with alignments) tables while preserving cell tree/outline indentation (e.g. `    ├── Balance Sheet`).
+- **Smart table paste & non-breaking Edit layout:** auto-converts pasted HTML `<table>` (web pages/spreadsheets) and TSV into aligned ASCII grid tables, re-aligns uneven pasted text tables, and auto-enables horizontal scroll (`.no-wrap`) whenever a note contains a table with a `[wrap]`/`[nowrap]` toolbar toggle.
+- **Dynamic Preview table styles:** horizontally scrollable `.md-table-wrap` semantic HTML `<table>` blocks with auto-matched source styles (`grid`, `box`, `minimal`) plus a per-table `[grid]` `[box]` `[minimal]` `[striped]` switcher and `[copy]` button styled across all themes.
+
+### Changed
+- Default monospace font stack updated from `IBM Plex Mono` to `JetBrainsMono Nerd Font` (`JetBrainsMono NF` / `JetBrains Mono` fallbacks).
+- Replaced legacy workspace layout modes (`horizontal` / `vertical` / `scroll`) with recursive split panes.
+- Updated topbar `[io]` Markdown importer to accept both `.md` and `.zip` archives and updated Keyboard Shortcuts help modal to include `O` (`Shift+O`).
+
+### Notes
+- Notes remain stored in the current browser's `localStorage` and attached images in local `IndexedDB`; this beta does not provide cloud synchronization.
+- Export JSON backups or Markdown ZIP archives regularly for recovery and moving notes with images between devices.
+
 ## [0.1.0-beta.1] - 2026-12-17
 
 First public beta release.

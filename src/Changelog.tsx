@@ -10,7 +10,21 @@ export default function Changelog({ version }: ChangelogProps) {
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">
-          <h2>v{version} <span>Beta 1</span></h2>
+          <h2>v{version} <span>Beta 2</span></h2>
+          <time dateTime="2026-12-24">December 24, 2026</time>
+        </div>
+        <p>Second public beta of Terminote: recursive split panes, customizable fonts with JetBrainsMono Nerd Font default, local-first note images, and dynamic tables.</p>
+        <ul>
+          <li>Replaced legacy workspace modes with recursive binary split panes ([workspace] / Shift+W, right-click pane menu, multi-editor isolation, zoom, swap, resize, and close shortcuts).</li>
+          <li>Added topbar [font] picker (Shift+O) with 7 curated local monospace presets, inline custom font family input, and JetBrainsMono Nerd Font as the default font.</li>
+          <li>Added note image support via clipboard paste, [image] upload, and drag-and-drop backed by IndexedDB, with Edit-mode thumbnail strip, Preview rendering, clipboard [copy], orphan cleanup, and full JSON/ZIP/Markdown backup support.</li>
+          <li>Added dynamic table support for ASCII grid (+---+), Unicode box (┌───┐), GFM pipe (|---|), and pasted HTML/TSV tables with smart auto-alignment, preserved tree indentation, auto-nowrap horizontal scroll ([wrap]/[nowrap]), and per-table Preview styles ([grid], [box], [minimal], [striped], [copy]).</li>
+        </ul>
+        <p className="changelog-notice">Notes are stored locally in this browser (and images in IndexedDB). This beta does not sync between devices; export JSON or ZIP backups regularly.</p>
+      </article>
+      <article className="changelog-release">
+        <div className="changelog-release-heading">
+          <h2>v0.1.0-beta.1 <span>Beta 1</span></h2>
           <time dateTime="2026-12-17">December 17, 2026</time>
         </div>
         <p>First public beta of Terminote: streamlined bracketed terminal controls, bulk note management, and full keyboard workflows.</p>
