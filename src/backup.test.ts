@@ -24,7 +24,27 @@ describe('validateBackup', () => {
     expect(validateBackup(validBackup([note('one', { folder: 'Projects/Work' })]))).toMatchObject({ ok: true, folders: ['Inbox', 'Projects/Work'] })
   })
   it('uses default folders when folder list and notes are empty', () => {
-    expect(validateBackup(validBackup([], { folders: [] }))).toMatchObject({ ok: true, folders: ['Inbox', 'Projects', 'Archive'] })
+    expect(validateBackup(validBackup([], { folders: [] }))).toMatchObject({ ok: true, folders: ['Inbox', 'Projects', 'Archive'], images: {} })
+  })
+  it('validates optional images map and rejects invalid or SVG images', () => {
+    const pngDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const goodImages = {
+      'img-1': { id: 'img-1', name: 'shot.png', mimeType: 'image/png', dataUrl: pngDataUrl, size: 68, createdAt: 10 },
+    }
+    expect(validateBackup(validBackup([note('one')], { images: goodImages }))).toMatchObject({
+      ok: true,
+      images: goodImages,
+    })
+    expect(validateBackup(validBackup([note('one')], { images: 'bad' })).ok).toBe(false)
+    expect(validateBackup(validBackup([note('one')], {
+      images: { 'img-1': { ...goodImages['img-1'], mimeType: 'image/svg+xml' } },
+    })).ok).toBe(false)
+    expect(validateBackup(validBackup([note('one')], {
+      images: { 'img-1': { ...goodImages['img-1'], id: 'wrong-id' } },
+    })).ok).toBe(false)
+    expect(validateBackup(validBackup([note('one')], {
+      images: { 'img-1': { ...goodImages['img-1'], dataUrl: 'javascript:alert(1)' } },
+    })).ok).toBe(false)
   })
 })
 

@@ -21,4 +21,28 @@ describe('renderMarkdown', () => {
     expect(output).toContain('&lt;img')
     expect(output).toContain('&lt;script')
   })
+  it('renders local terminote-img and external https images safely with copy control', () => {
+    const pngDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const output = renderToStaticMarkup(
+      <>
+        {renderMarkdown('![diagram](terminote-img://img-1)\n![remote](https://example.com/a.png)\n![missing](terminote-img://gone)', {
+          images: {
+            'img-1': { id: 'img-1', name: 'diagram.png', mimeType: 'image/png', dataUrl: pngDataUrl, size: 68, createdAt: 1 },
+          },
+          onCopyImage: () => {},
+        })}
+      </>,
+    )
+    expect(output).toContain(`src="${pngDataUrl}"`)
+    expect(output).toContain('alt="diagram"')
+    expect(output).toContain('src="https://example.com/a.png"')
+    expect(output).toMatch(/referrerpolicy="no-referrer"/i)
+    expect(output).toContain('[copy]')
+    expect(output).toContain('[image unavailable: missing]')
+  })
+  it('blocks unsafe image schemes such as javascript and svg data URLs', () => {
+    const output = render('![xss](javascript:alert(1))\n![svg](data:image/svg+xml;base64,PHN2Zz4=)')
+    expect(output).not.toContain('<img')
+    expect(output).toContain('javascript:alert(1)')
+  })
 })

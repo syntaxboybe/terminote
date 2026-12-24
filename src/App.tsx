@@ -10,7 +10,7 @@ import { mergeConcurrentNotes } from './sync'
 import { deleteFolderTree, hasFollowingFolderSibling, isFolderOrDescendant, renameFolderTree } from './folders'
 import { shouldHandleGlobalShortcut } from './shortcuts'
 import { markdownToNote, noteToMarkdown, safeFileSegment, uniqueArchivePath } from './markdownFiles'
-import { strToU8, zipSync } from 'fflate'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { moveNotesToTrash, moveNoteToTrash, permanentlyDeleteNote, permanentlyDeleteNotes, restoreNote, restoreNotes } from './trash'
 import Changelog from './Changelog'
 import EditorPane from './EditorPane'
@@ -34,6 +34,16 @@ import type { PaneKind, PaneLeaf, PaneNode, SplitDirection } from './paneTree'
 import { APP_VERSION } from './version'
 import { FONT_PRESETS, loadFontPreference, resolveFontStack, sanitizeCustomFontName, saveFontPreference } from './fonts'
 import type { FontPreference } from './fonts'
+import { fileToStoredImage, listAllImages, pruneUnusedImages, putImages } from './imageStore'
+import {
+  collectReferencedImageIds,
+  extractInlineDataImages,
+  removeImageRef,
+  rewriteImagesForInlineMarkdown,
+  rewriteImagesForZip,
+  rewriteZipAssetLinks,
+} from './noteImages'
+import type { MarkdownImageRef, StoredImage } from './noteImages'
 
 type ViewMode = 'list' | 'kanban'
 
@@ -93,7 +103,11 @@ function formatDate(timestamp: number) {
 }
 
 function plainPreview(body: string) {
-  return body.replace(/[#*_>`~-]/g, '').replace(/\n+/g, ' ').trim()
+  return body
+    .replace(/!\[([^\]]*)\]\([^)\s]+\)/g, (_, alt: string) => `[${alt.trim() || 'image'}]`)
+    .replace(/[#*_>`~-]/g, '')
+    .replace(/\n+/g, ' ')
+    .trim()
 }
 
 function formatStatusLabel(status: NoteStatus) {
@@ -115,6 +129,7 @@ function highlightMatches(text: string, query: string): ReactNode {
 
 function App() {
   const [notes, setNotes] = useState<Note[]>(loadNotes)
+  const [images, setImages] = useState<Record<string, StoredImage>>({})
   const noteBaselineRef = useRef<Note[]>(loadNotes())
   const [folders, setFolders] = useState<string[]>(loadFolders)
   const [selectedId, setSelectedId] = useState<string>(() => loadNotes()[0]?.id ?? '')
@@ -225,6 +240,16 @@ function App() {
   }, [])
   useEffect(() => localStorage.setItem(FOLDER_KEY, JSON.stringify(folders)), [folders])
   useEffect(() => localStorage.setItem(THEME_KEY, theme), [theme])
+  useEffect(() => {
+    let active = true
+    void listAllImages().then((stored) => {
+      if (!active || !stored.length) return
+      const map: Record<string, StoredImage> = {}
+      for (const img of stored) map[img.id] = img
+      setImages((current) => ({ ...map, ...current }))
+    })
+    return () => { active = false }
+  }, [])
   useEffect(() => {
     saveFontPreference(fontPref)
     document.documentElement.style.setProperty('--app-font-family', resolveFontStack(fontPref))
@@ -1373,6 +1398,49 @@ function App() {
     if (selectedId === noteId) setFolderFilter('All notes')
   }
 
+  function syncPrunedImages(nextNotes: Note[]) {
+    const referenced = collectReferencedImageIds(nextNotes)
+    setImages((current) => {
+      const next: Record<string, StoredImage> = {}
+      for (const [id, img] of Object.entries(current)) {
+        if (referenced.has(id)) next[id] = img
+      }
+      return next
+    })
+    void pruneUnusedImages(referenced)
+  }
+
+  async function handleAddImages(files: File[]): Promise<{ added: StoredImage[]; errors: string[] }> {
+    const added: StoredImage[] = []
+    const errors: string[] = []
+    for (const file of files) {
+      try {
+        const stored = await fileToStoredImage(file)
+        added.push(stored)
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : 'Could not add image.')
+      }
+    }
+    if (added.length) {
+      await putImages(added)
+      setImages((current) => {
+        const next = { ...current }
+        for (const img of added) next[img.id] = img
+        return next
+      })
+    }
+    return { added, errors }
+  }
+
+  function handleRemoveImageFromNote(noteId: string, ref: MarkdownImageRef) {
+    const target = notes.find((note) => note.id === noteId)
+    if (!target) return
+    const nextBody = removeImageRef(target.body, ref)
+    const nextNotes = notes.map((note) => (note.id === noteId ? { ...note, body: nextBody, updatedAt: Date.now() } : note))
+    setNotes(nextNotes)
+    syncPrunedImages(nextNotes)
+  }
+
   function permanentlyDelete(noteId: string) {
     const note = notes.find((item) => item.id === noteId)
     if (!note || note.deletedAt === undefined) return
@@ -1381,7 +1449,9 @@ function App() {
       message: `“${note.title || 'Untitled note'}” will be permanently deleted and cannot be restored.`,
       confirmLabel: 'Delete permanently',
       onConfirm: () => {
-        setNotes((all) => permanentlyDeleteNote(all, noteId))
+        const nextNotes = permanentlyDeleteNote(notes, noteId)
+        setNotes(nextNotes)
+        syncPrunedImages(nextNotes)
         if (selectedId === noteId) setSelectedId('')
         replaceDeletedNotesInEditors(new Set([noteId]), '')
       },
@@ -1397,7 +1467,9 @@ function App() {
       confirmLabel: 'Empty Trash',
       onConfirm: () => {
         const trashedIds = new Set(notes.filter((note) => note.deletedAt !== undefined).map((note) => note.id))
-        setNotes((all) => all.filter((note) => note.deletedAt === undefined))
+        const nextNotes = notes.filter((note) => note.deletedAt === undefined)
+        setNotes(nextNotes)
+        syncPrunedImages(nextNotes)
         if (selected?.deletedAt !== undefined) setSelectedId('')
         replaceDeletedNotesInEditors(trashedIds, '')
       },
@@ -1453,7 +1525,9 @@ function App() {
       confirmLabel: 'Delete permanently',
       onConfirm: () => {
         const idSet = new Set(ids)
-        setNotes((all) => permanentlyDeleteNotes(all, ids))
+        const nextNotes = permanentlyDeleteNotes(notes, ids)
+        setNotes(nextNotes)
+        syncPrunedImages(nextNotes)
         if (idSet.has(selectedId)) setSelectedId('')
         replaceDeletedNotesInEditors(idSet, '')
         clearBulkSelection()
@@ -1549,8 +1623,24 @@ function App() {
     URL.revokeObjectURL(url)
   }
 
+  function referencedImagesRecord(targetNotes: Note[]): Record<string, StoredImage> {
+    const ids = collectReferencedImageIds(targetNotes)
+    const record: Record<string, StoredImage> = {}
+    for (const id of ids) {
+      if (images[id]) record[id] = images[id]
+    }
+    return record
+  }
+
   function exportNotes() {
-    downloadBackup({ version: 1, exportedAt: new Date().toISOString(), notes, folders })
+    const exportedImages = referencedImagesRecord(notes)
+    downloadBackup({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      notes,
+      folders,
+      ...(Object.keys(exportedImages).length ? { images: exportedImages } : {}),
+    })
   }
 
   function downloadTextFile(filename: string, content: string, type: string) {
@@ -1563,17 +1653,26 @@ function App() {
   }
 
   function exportMarkdownNote(note: Note) {
-    downloadTextFile(`${safeFileSegment(note.title || 'Untitled note')}.md`, noteToMarkdown(note), 'text/markdown;charset=utf-8')
+    const selfContained: Note = {
+      ...note,
+      body: rewriteImagesForInlineMarkdown(note.body, images),
+    }
+    downloadTextFile(`${safeFileSegment(note.title || 'Untitled note')}.md`, noteToMarkdown(selfContained), 'text/markdown;charset=utf-8')
   }
 
   function exportMarkdownZip() {
     const used = new Set<string>()
     const files: Record<string, Uint8Array> = {}
     for (const note of notes.filter((item) => item.deletedAt === undefined)) {
-      const folderPath = note.folder.split('/').map(safeFileSegment).join('/')
+      const folderSegments = note.folder.split('/').map(safeFileSegment)
+      const folderPath = folderSegments.join('/')
       const basePath = `${folderPath}/${safeFileSegment(note.title || 'Untitled note')}.md`
       const path = uniqueArchivePath(basePath, used)
-      files[path] = strToU8(noteToMarkdown(note))
+      const rewritten = rewriteImagesForZip(note.body, folderSegments.length, images)
+      files[path] = strToU8(noteToMarkdown({ ...note, body: rewritten.body }))
+      for (const asset of rewritten.assets) {
+        if (!files[asset.path]) files[asset.path] = asset.bytes
+      }
     }
     const data = zipSync(files)
     const url = URL.createObjectURL(new Blob([data], { type: 'application/zip' }))
@@ -1590,8 +1689,46 @@ function App() {
     if (!selectedFiles.length) return
     const defaultFolder = folders.includes(folderFilter) ? folderFilter : 'Inbox'
     try {
-      const imported = await Promise.all(selectedFiles.filter((file) => file.name.toLowerCase().endsWith('.md')).map(async (file) => markdownToNote(await file.text(), file.name, crypto.randomUUID(), defaultFolder)))
-      if (!imported.length) throw new Error('Select one or more .md files.')
+      const imported: Note[] = []
+      const importedImages: StoredImage[] = []
+      for (const file of selectedFiles) {
+        const lower = file.name.toLowerCase()
+        if (lower.endsWith('.md')) {
+          const parsed = markdownToNote(await file.text(), file.name, crypto.randomUUID(), defaultFolder)
+          const extracted = extractInlineDataImages(parsed.body, () => `img-${crypto.randomUUID()}`)
+          imported.push({ ...parsed, body: extracted.body })
+          importedImages.push(...extracted.images)
+        } else if (lower.endsWith('.zip')) {
+          const archive = unzipSync(new Uint8Array(await file.arrayBuffer()))
+          const assetMap = new Map<string, Uint8Array>()
+          for (const [entryPath, bytes] of Object.entries(archive)) {
+            if (!entryPath.toLowerCase().endsWith('.md') && bytes.length) {
+              assetMap.set(entryPath.replace(/\\/g, '/'), bytes)
+            }
+          }
+          for (const [entryPath, bytes] of Object.entries(archive)) {
+            if (!entryPath.toLowerCase().endsWith('.md')) continue
+            const normalizedPath = entryPath.replace(/\\/g, '/')
+            const parts = normalizedPath.split('/')
+            const filename = parts.pop() || 'Untitled.md'
+            const zipFolder = parts.length ? parts.join('/') : defaultFolder
+            const parsed = markdownToNote(strFromU8(bytes), filename, crypto.randomUUID(), zipFolder)
+            const zipLinked = rewriteZipAssetLinks(parsed.body, normalizedPath, assetMap, () => `img-${crypto.randomUUID()}`)
+            const extracted = extractInlineDataImages(zipLinked.body, () => `img-${crypto.randomUUID()}`)
+            imported.push({ ...parsed, body: extracted.body })
+            importedImages.push(...zipLinked.images, ...extracted.images)
+          }
+        }
+      }
+      if (!imported.length) throw new Error('Select one or more .md or .zip files.')
+      if (importedImages.length) {
+        await putImages(importedImages)
+        setImages((current) => {
+          const next = { ...current }
+          for (const img of importedImages) next[img.id] = img
+          return next
+        })
+      }
       const ids = new Set(notes.map((note) => note.id))
       const unique = imported.map((note) => {
         if (ids.has(note.id)) note.id = crypto.randomUUID()
@@ -1618,18 +1755,34 @@ function App() {
         if (!validated.ok) throw new Error(validated.error)
         const choice = window.prompt('Import mode: type “merge” to add notes, “replace” to replace all notes, or Cancel to keep current data.', 'merge')
         if (choice !== 'merge' && choice !== 'replace') return
+        const incomingImages = Object.values(validated.images)
         if (choice === 'replace') {
           const confirmed = window.confirm('Replace all current notes? A recovery backup will download first.')
           if (!confirmed) return
-          downloadBackup({ version: 1, exportedAt: new Date().toISOString(), notes, folders })
+          const recoveryImages = referencedImagesRecord(notes)
+          downloadBackup({
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            notes,
+            folders,
+            ...(Object.keys(recoveryImages).length ? { images: recoveryImages } : {}),
+          })
           setNotes(validated.notes)
           setFolders(validated.folders)
+          void putImages(incomingImages).then(() => {
+            setImages(validated.images)
+            syncPrunedImages(validated.notes)
+          })
           if (validated.notes[0]?.id) assignNoteToEditor(validated.notes[0].id)
           else setSelectedId('')
         } else {
           const merged = mergeNotes(notes, validated.notes)
           setNotes(merged)
           setFolders((current) => [...new Set([...current, ...validated.folders])])
+          if (incomingImages.length) {
+            void putImages(incomingImages)
+            setImages((current) => ({ ...current, ...validated.images }))
+          }
           if (!selectedId && merged.length) assignNoteToEditor(merged[0].id)
         }
       } catch (error) {
@@ -1727,6 +1880,7 @@ function App() {
         key={leaf.id}
         paneId={leaf.id}
         note={paneNote}
+        images={images}
         isFocused={activeFocusedPaneId === leaf.id}
         saveState={saveState}
         formatDate={formatDate}
@@ -1736,6 +1890,8 @@ function App() {
         onEnterInsertMode={() => setVimMode('insert')}
         onEnterNormalMode={() => setVimMode('normal')}
         onUpdateNote={updateNoteById}
+        onAddImages={handleAddImages}
+        onRemoveImageFromNote={handleRemoveImageFromNote}
         onDeleteNote={requestDeleteNote}
         onToggleNoteHidden={toggleNoteHidden}
         onExportMarkdown={exportMarkdownNote}
@@ -1790,7 +1946,7 @@ function App() {
           <button className="text-button help-button" data-tooltip="Keyboard shortcuts (Shift+H)" aria-label="Keyboard shortcuts" onClick={() => setKeybindHelp(true)}>{renderMnemonicLabel('help')}</button>
           <div className={`theme-picker ${themeMenuOpen ? 'open' : ''}`}><button className="theme-trigger" data-tooltip="Choose theme (Shift+P)" aria-label="Choose theme" aria-expanded={themeMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setThemeMenuOpen((value) => !value) }}>{renderMnemonicLabel('palette')}</button>{themeMenuOpen && <div className="theme-menu" role="menu" aria-label="Choose theme">{themes.map((item, index) => <button key={item.value} className={theme === item.value ? 'selected' : ''} role="menuitem" aria-label={item.label} onClick={() => { setTheme(item.value); setThemeMenuOpen(false) }}><span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
           <div className={`font-picker ${fontMenuOpen ? 'open' : ''}`}><button className="font-trigger" data-tooltip="Choose font (Shift+O)" aria-label="Choose font" aria-expanded={fontMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); if (!fontMenuOpen) setCustomFontInput(fontPref.kind === 'custom' ? fontPref.name : ''); setFontMenuOpen(!fontMenuOpen) }}>{renderMnemonicLabel('font', 1)}</button>{fontMenuOpen && <div className="font-menu"><div className="font-menu-list" role="menu" aria-label="Choose font">{FONT_PRESETS.map((item, index) => <button key={item.id} className={fontPref.kind === 'preset' && fontPref.id === item.id ? 'selected' : ''} role="menuitem" aria-label={item.label} style={{ fontFamily: item.stack }} onClick={() => { setFontPref({ kind: 'preset', id: item.id }); setFontMenuOpen(false); document.querySelector<HTMLElement>('.font-trigger')?.focus() }}><span>{`[${item.label.toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div><div className="menu-separator" role="separator" /><form className="font-custom-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const safeName = sanitizeCustomFontName(customFontInput); if (!safeName) return; setFontPref({ kind: 'custom', name: safeName }); setCustomFontInput(safeName); setFontMenuOpen(false); document.querySelector<HTMLElement>('.font-trigger')?.focus() }}><input type="text" aria-label="Custom font family" placeholder="Custom font..." value={customFontInput} onChange={(event) => setCustomFontInput(event.target.value)} /><button type="submit" aria-label="Apply custom font" className={fontPref.kind === 'custom' ? 'selected' : ''}>[apply]</button></form></div>}</div>
-          <div className="backup-menu-wrap"><button className="kebab-button backup-menu-trigger" data-tooltip="Import and export (Shift+I)" aria-label="Import and export" aria-expanded={backupMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((open) => !open) }}>{renderMnemonicLabel('io')}</button>{backupMenuOpen && <div className="action-menu backup-menu" role="menu" aria-label="Import and export"><button role="menuitem" aria-label="Export Markdown ZIP" onClick={() => { exportMarkdownZip(); setBackupMenuOpen(false) }}><span>[export markdown zip]</span><kbd>1</kbd></button><label className="backup-import" role="menuitem" aria-label="Import Markdown files" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import markdown files]</span><kbd>2</kbd><input aria-label="Choose Markdown files" type="file" accept=".md,text/markdown,text/plain" multiple onChange={(event) => { importMarkdownFiles(event); setBackupMenuOpen(false) }} /></label><div className="menu-separator" role="separator" /><button role="menuitem" aria-label="Export JSON backup" onClick={() => { exportNotes(); setBackupMenuOpen(false) }}><span>[export json backup]</span><kbd>3</kbd></button><label className="backup-import" role="menuitem" aria-label="Import JSON backup" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import json backup]</span><kbd>4</kbd><input aria-label="Choose JSON backup" type="file" accept="application/json" onChange={(event) => { importNotes(event); setBackupMenuOpen(false) }} /></label></div>}</div>
+          <div className="backup-menu-wrap"><button className="kebab-button backup-menu-trigger" data-tooltip="Import and export (Shift+I)" aria-label="Import and export" aria-expanded={backupMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((open) => !open) }}>{renderMnemonicLabel('io')}</button>{backupMenuOpen && <div className="action-menu backup-menu" role="menu" aria-label="Import and export"><button role="menuitem" aria-label="Export Markdown ZIP" onClick={() => { exportMarkdownZip(); setBackupMenuOpen(false) }}><span>[export markdown zip]</span><kbd>1</kbd></button><label className="backup-import" role="menuitem" aria-label="Import Markdown files" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import markdown files]</span><kbd>2</kbd><input aria-label="Choose Markdown files" type="file" accept=".md,.zip,text/markdown,text/plain,application/zip" multiple onChange={(event) => { importMarkdownFiles(event); setBackupMenuOpen(false) }} /></label><div className="menu-separator" role="separator" /><button role="menuitem" aria-label="Export JSON backup" onClick={() => { exportNotes(); setBackupMenuOpen(false) }}><span>[export json backup]</span><kbd>3</kbd></button><label className="backup-import" role="menuitem" aria-label="Import JSON backup" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import json backup]</span><kbd>4</kbd><input aria-label="Choose JSON backup" type="file" accept="application/json" onChange={(event) => { importNotes(event); setBackupMenuOpen(false) }} /></label></div>}</div>
           <button className="primary-button" data-tooltip="New note (Shift+N)" aria-label="New note" onClick={() => createNote()}>{renderMnemonicLabel('new')}</button>
         </div>
       </header>

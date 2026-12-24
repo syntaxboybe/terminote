@@ -110,6 +110,7 @@ describe('modal accessibility', () => {
     expect(screen.getByRole('button', { name: 'Edit' }).textContent).toBe('[edit]')
     expect(screen.getByRole('button', { name: 'Move to Trash' }).textContent).toBe('[delete]')
     expect(screen.getByRole('button', { name: 'Find in note' }).textContent).toBe('[find]')
+    expect(screen.getByRole('button', { name: 'Insert image' }).textContent).toBe('[image]')
     expect(screen.getByRole('button', { name: 'Open editor actions' }).textContent).toBe('[menu]')
     expect(screen.getByRole('button', { name: 'Add folder' }).textContent).toBe('[dir]')
     expect(screen.getByRole('button', { name: 'Show hidden sidebar menus' }).textContent).toBe('[unhide]')

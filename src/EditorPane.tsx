@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
+import type { ChangeEvent, ClipboardEvent, DragEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import type { Note, NoteStatus } from './backup'
+import { copyImageToClipboard } from './imageStore'
 import { renderMarkdown } from './markdown'
+import { extractImageRefs, formatImageMarkdown, insertImageMarkdown } from './noteImages'
+import type { MarkdownImageRef, StoredImage } from './noteImages'
 import { normalizeTags } from './tags'
 
 const NOTE_STATUSES: NoteStatus[] = ['active', 'in-progress', 'done', 'archived']
@@ -18,6 +21,7 @@ export type EditorPaneHandle = {
 type EditorPaneProps = {
   paneId: string
   note: Note | undefined
+  images: Record<string, StoredImage>
   isFocused: boolean
   saveState: 'saved' | 'saving' | 'error'
   formatDate: (timestamp: number) => string
@@ -27,6 +31,8 @@ type EditorPaneProps = {
   onEnterInsertMode: () => void
   onEnterNormalMode: () => void
   onUpdateNote: (noteId: string, patch: Partial<Note>) => void
+  onAddImages: (files: File[]) => Promise<{ added: StoredImage[]; errors: string[] }>
+  onRemoveImageFromNote: (noteId: string, ref: MarkdownImageRef) => void
   onDeleteNote: (noteId: string) => void
   onToggleNoteHidden: (noteId: string) => void
   onExportMarkdown: (note: Note) => void
@@ -39,6 +45,7 @@ type EditorPaneProps = {
 export default function EditorPane({
   paneId,
   note,
+  images,
   isFocused,
   saveState,
   formatDate,
@@ -48,6 +55,8 @@ export default function EditorPane({
   onEnterInsertMode,
   onEnterNormalMode,
   onUpdateNote,
+  onAddImages,
+  onRemoveImageFromNote,
   onDeleteNote,
   onToggleNoteHidden,
   onExportMarkdown,
@@ -62,12 +71,16 @@ export default function EditorPane({
   const [matchState, setMatchState] = useState<{ key: string; index: number }>({ key: '', index: 0 })
   const [tagsEdit, setTagsEdit] = useState<{ noteId: string; base: string; value: string } | null>(null)
   const [editorMenuOpen, setEditorMenuOpen] = useState(false)
+  const [imageDropActive, setImageDropActive] = useState(false)
+  const [imageNotice, setImageNotice] = useState<string | null>(null)
+  const [copiedImageKey, setCopiedImageKey] = useState<string | null>(null)
 
   const paneRef = useRef<HTMLElement>(null)
   const contentSearchRef = useRef<HTMLInputElement>(null)
   const statusStepperRef = useRef<HTMLDivElement>(null)
   const bodyInputRef = useRef<HTMLTextAreaElement>(null)
   const bodyHighlightRef = useRef<HTMLDivElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
 
   const noteTagsText = note ? note.tags.join(', ') : ''
   const tagsDraft = note && tagsEdit && tagsEdit.noteId === note.id && tagsEdit.base === noteTagsText
@@ -82,6 +95,94 @@ export default function EditorPane({
     const escaped = contentQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     return [...note.body.matchAll(new RegExp(escaped, 'gi'))]
   }, [note, contentQuery])
+
+  const imageRefs = useMemo(() => (note ? extractImageRefs(note.body) : []), [note])
+
+  useEffect(() => {
+    if (!imageNotice) return
+    const timer = window.setTimeout(() => setImageNotice(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [imageNotice])
+
+  useEffect(() => {
+    if (!copiedImageKey) return
+    const timer = window.setTimeout(() => setCopiedImageKey(null), 1800)
+    return () => window.clearTimeout(timer)
+  }, [copiedImageKey])
+
+  function showImageNotice(message: string) {
+    setImageNotice(message)
+  }
+
+  async function ingestImageFiles(files: File[]) {
+    if (!note || !files.length) return
+    const { added, errors } = await onAddImages(files)
+    if (errors.length) showImageNotice(errors[0])
+    if (!added.length) return
+    const snippet = added.map((img) => formatImageMarkdown(img.name, img.id)).join('\n')
+    const textarea = bodyInputRef.current
+    const start = textarea ? textarea.selectionStart : note.body.length
+    const end = textarea ? textarea.selectionEnd : note.body.length
+    const { body, cursor } = insertImageMarkdown(note.body, start, end, snippet)
+    onUpdateNote(note.id, { body })
+    window.setTimeout(() => {
+      bodyInputRef.current?.setSelectionRange(cursor, cursor)
+    }, 0)
+  }
+
+  function handleImageInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const files = [...(event.target.files ?? [])]
+    event.target.value = ''
+    if (files.length) void ingestImageFiles(files)
+  }
+
+  function handleBodyPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const items = [...(event.clipboardData?.items ?? [])]
+    const itemFiles = items
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null)
+    const fallbackFiles = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith('image/'))
+    const files = itemFiles.length ? itemFiles : fallbackFiles
+    if (!files.length) return
+    event.preventDefault()
+    void ingestImageFiles(files)
+  }
+
+  function hasDraggedFiles(event: DragEvent<HTMLElement>): boolean {
+    return [...(event.dataTransfer?.types ?? [])].includes('Files')
+  }
+
+  function handleEditorDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setImageDropActive(true)
+  }
+
+  function handleEditorDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setImageDropActive(false)
+    }
+  }
+
+  function handleEditorDrop(event: DragEvent<HTMLDivElement>) {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    setImageDropActive(false)
+    const files = [...(event.dataTransfer?.files ?? [])]
+    if (files.length) void ingestImageFiles(files)
+  }
+
+  async function handleCopyImage(resolvedSrc: string, _alt: string, key: string) {
+    try {
+      await copyImageToClipboard(resolvedSrc)
+      setCopiedImageKey(key)
+    } catch (error) {
+      showImageNotice(error instanceof Error ? error.message : 'Could not copy image to clipboard.')
+    }
+  }
 
   useEffect(() => {
     if (!contentSearchOpen || !contentQuery || !note) return
@@ -201,6 +302,24 @@ export default function EditorPane({
                 [find]
               </button>
               <button
+                type="button"
+                className="editor-image-button"
+                data-tooltip="Insert image"
+                aria-label="Insert image"
+                onClick={() => imageInputRef.current?.click()}
+              >
+                [image]
+              </button>
+              <input
+                ref={imageInputRef}
+                className="sr-only-file-input"
+                type="file"
+                aria-label="Upload image files"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                multiple
+                onChange={handleImageInputChange}
+              />
+              <button
                 className="kebab-button"
                 aria-label="Open editor actions"
                 aria-expanded={editorMenuOpen}
@@ -271,31 +390,85 @@ export default function EditorPane({
             </div>
           </div>
           {showPreview ? (
-            <article className="markdown-preview">{renderMarkdown(note.body)}</article>
+            <article className="markdown-preview">
+              {renderMarkdown(note.body, {
+                images,
+                onCopyImage: (src, alt, key) => { void handleCopyImage(src, alt, key) },
+                copiedImageKey,
+              })}
+            </article>
           ) : (
-            <div className="body-editor-wrap">
-              {contentQuery && (
-                <div ref={bodyHighlightRef} className="body-highlight" aria-hidden="true">
-                  {highlightMatches(note.body || 'Write in Markdown…', contentQuery)}
+            <>
+              <div
+                className={`body-editor-wrap ${imageDropActive ? 'image-drop-active' : ''}`}
+                onDragOver={handleEditorDragOver}
+                onDragLeave={handleEditorDragLeave}
+                onDrop={handleEditorDrop}
+              >
+                {contentQuery && (
+                  <div ref={bodyHighlightRef} className="body-highlight" aria-hidden="true">
+                    {highlightMatches(note.body || 'Write in Markdown…', contentQuery)}
+                  </div>
+                )}
+                <textarea
+                  aria-label="Note body"
+                  ref={bodyInputRef}
+                  className={`body-input ${contentQuery ? 'search-overlay-input' : ''}`}
+                  onScroll={(event) => {
+                    if (bodyHighlightRef.current) {
+                      bodyHighlightRef.current.scrollTop = event.currentTarget.scrollTop
+                      bodyHighlightRef.current.scrollLeft = event.currentTarget.scrollLeft
+                    }
+                  }}
+                  onFocus={onEnterInsertMode}
+                  onPaste={handleBodyPaste}
+                  value={note.body}
+                  onChange={(event) => onUpdateNote(note.id, { body: event.target.value })}
+                  placeholder="Write in Markdown…"
+                  spellCheck
+                />
+              </div>
+              {imageRefs.length > 0 && (
+                <div className="note-images-strip" aria-label="Attached images">
+                  {imageRefs.map((ref) => {
+                    const resolvedSrc = ref.imageId ? images[ref.imageId]?.dataUrl ?? null : ref.src
+                    const label = ref.alt.trim() || 'image'
+                    const copyKey = `strip-${ref.start}-${ref.src}`
+                    return (
+                      <div key={copyKey} className="note-image-card">
+                        {resolvedSrc ? (
+                          <img src={resolvedSrc} alt={label} loading="lazy" referrerPolicy="no-referrer" />
+                        ) : (
+                          <span className="note-image-missing">[missing]</span>
+                        )}
+                        <div className="note-image-card-meta">
+                          <span className="note-image-name">{label}</span>
+                          <div className="note-image-actions">
+                            {resolvedSrc && (
+                              <button
+                                type="button"
+                                aria-label={`Copy image ${label}`}
+                                onClick={() => { void handleCopyImage(resolvedSrc, label, copyKey) }}
+                              >
+                                {copiedImageKey === copyKey ? '[copied]' : '[copy]'}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="danger"
+                              aria-label={`Remove image ${label}`}
+                              onClick={() => onRemoveImageFromNote(note.id, ref)}
+                            >
+                              [remove]
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
-              <textarea
-                aria-label="Note body"
-                ref={bodyInputRef}
-                className={`body-input ${contentQuery ? 'search-overlay-input' : ''}`}
-                onScroll={(event) => {
-                  if (bodyHighlightRef.current) {
-                    bodyHighlightRef.current.scrollTop = event.currentTarget.scrollTop
-                    bodyHighlightRef.current.scrollLeft = event.currentTarget.scrollLeft
-                  }
-                }}
-                onFocus={onEnterInsertMode}
-                value={note.body}
-                onChange={(event) => onUpdateNote(note.id, { body: event.target.value })}
-                placeholder="Write in Markdown…"
-                spellCheck
-              />
-            </div>
+            </>
           )}
           <footer className="editor-footer">
             <span className={`save-status ${saveState === 'saving' ? 'saving' : saveState === 'error' ? 'save-error' : ''}`} role="status">
@@ -305,6 +478,7 @@ export default function EditorPane({
                 </>
               ) : 'Autosaved'}
             </span> · {formatDate(note.updatedAt)}
+            {imageNotice && <span className="image-notice" role="status"> · {imageNotice}</span>}
           </footer>
         </>
       ) : (

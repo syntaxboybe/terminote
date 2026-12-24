@@ -1,3 +1,6 @@
+import { isAllowedImageMimeType, isSafeRasterDataUrl, MAX_IMAGE_BYTES } from './noteImages'
+import type { StoredImage } from './noteImages'
+
 export type NoteStatus = 'active' | 'in-progress' | 'done' | 'archived'
 
 export type Note = {
@@ -14,7 +17,7 @@ export type Note = {
   deletedAt?: number
 }
 
-export type Backup = { version: 1; exportedAt?: string; notes: Note[]; folders: string[] }
+export type Backup = { version: 1; exportedAt?: string; notes: Note[]; folders: string[]; images?: Record<string, StoredImage> }
 
 const noteStatuses: NoteStatus[] = ['active', 'in-progress', 'done', 'archived']
 
@@ -23,7 +26,7 @@ export function mergeNotes(current: Note[], incoming: Note[]): Note[] {
   return [...current, ...incoming.filter((note) => !ids.has(note.id))]
 }
 
-export function validateBackup(value: unknown): { ok: true; notes: Note[]; folders: string[] } | { ok: false; error: string } {
+export function validateBackup(value: unknown): { ok: true; notes: Note[]; folders: string[]; images: Record<string, StoredImage> } | { ok: false; error: string } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, error: 'File must contain a backup object.' }
   const backup = value as Record<string, unknown>
   if (backup.version !== 1) return { ok: false, error: 'Unsupported or missing backup version. Expected version 1.' }
@@ -44,7 +47,42 @@ export function validateBackup(value: unknown): { ok: true; notes: Note[]; folde
     if (note.deletedAt !== undefined && (typeof note.deletedAt !== 'number' || !Number.isFinite(note.deletedAt))) return { ok: false, error: `Note “${note.id}” deletedAt must be numeric.` }
   }
   if (backup.folders !== undefined && (!Array.isArray(backup.folders) || !backup.folders.every((folder) => typeof folder === 'string' && folder.trim()))) return { ok: false, error: 'Backup “folders” must be an array of non-empty strings.' }
+  const validatedImages: Record<string, StoredImage> = {}
+  if (backup.images !== undefined) {
+    if (!backup.images || typeof backup.images !== 'object' || Array.isArray(backup.images)) {
+      return { ok: false, error: 'Backup “images” must be an object map.' }
+    }
+    for (const [key, entry] of Object.entries(backup.images as Record<string, unknown>)) {
+      if (!/^[a-zA-Z0-9_-]+$/.test(key) || !entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        return { ok: false, error: `Backup image “${key}” is invalid.` }
+      }
+      const img = entry as Record<string, unknown>
+      if (img.id !== key || typeof img.name !== 'string' || !img.name.trim()) {
+        return { ok: false, error: `Backup image “${key}” needs matching id and name.` }
+      }
+      if (typeof img.mimeType !== 'string' || !isAllowedImageMimeType(img.mimeType)) {
+        return { ok: false, error: `Backup image “${key}” has unsupported MIME type.` }
+      }
+      if (typeof img.dataUrl !== 'string' || !isSafeRasterDataUrl(img.dataUrl)) {
+        return { ok: false, error: `Backup image “${key}” has invalid image data.` }
+      }
+      if (typeof img.size !== 'number' || !Number.isFinite(img.size) || img.size <= 0 || img.size > MAX_IMAGE_BYTES) {
+        return { ok: false, error: `Backup image “${key}” has invalid size.` }
+      }
+      if (typeof img.createdAt !== 'number' || !Number.isFinite(img.createdAt)) {
+        return { ok: false, error: `Backup image “${key}” needs numeric createdAt.` }
+      }
+      validatedImages[key] = {
+        id: img.id,
+        name: img.name,
+        mimeType: img.mimeType,
+        dataUrl: img.dataUrl,
+        size: img.size,
+        createdAt: img.createdAt,
+      }
+    }
+  }
   const folders = [...new Set((backup.folders as string[] | undefined) ?? [])]
   for (const note of backup.notes as Note[]) if (!folders.includes(note.folder)) folders.push(note.folder)
-  return { ok: true, notes: backup.notes as Note[], folders: folders.length ? folders : ['Inbox', 'Projects', 'Archive'] }
+  return { ok: true, notes: backup.notes as Note[], folders: folders.length ? folders : ['Inbox', 'Projects', 'Archive'], images: validatedImages }
 }
