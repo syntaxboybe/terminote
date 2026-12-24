@@ -71,6 +71,11 @@ describe('modal accessibility', () => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
     localStorage.setItem('terminote.folders.v1', JSON.stringify(['Inbox', 'Projects', 'Projects/Research', 'Projects/Research/Deep', 'Projects/Research/Next', 'Projects/Other', 'Other']))
     render(<App />)
+    const parent = document.querySelector<HTMLElement>('[data-folder-name="Projects"]')?.closest('.folder-row') as HTMLElement | null
+    const parentStem = parent?.querySelector('svg.folder-tree-parent-stem')
+    expect(parentStem?.getAttribute('viewBox')).toBe('0 0 18 36')
+    expect(parentStem?.querySelector('path')?.getAttribute('d')).toBe('M 7 24 V 36')
+
     const nested = screen.getByRole('button', { name: 'Deep' }).closest('.folder-row') as HTMLElement | null
     expect(nested?.style.getPropertyValue('--folder-depth')).toBe('2')
     expect(nested?.querySelectorAll('.folder-tree-segment')).toHaveLength(2)
