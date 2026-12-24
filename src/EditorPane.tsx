@@ -3,6 +3,8 @@ import type { ChangeEvent, ClipboardEvent, DragEvent, MouseEvent as ReactMouseEv
 import type { Note, NoteStatus } from './backup'
 import { copyImageToClipboard } from './imageStore'
 import { renderMarkdown } from './markdown'
+import { convertClipboardToTable, hasMarkdownTable } from './markdownTables'
+import type { TableStyle } from './markdownTables'
 import { extractImageRefs, formatImageMarkdown, insertImageMarkdown } from './noteImages'
 import type { MarkdownImageRef, StoredImage } from './noteImages'
 import { normalizeTags } from './tags'
@@ -74,6 +76,9 @@ export default function EditorPane({
   const [imageDropActive, setImageDropActive] = useState(false)
   const [imageNotice, setImageNotice] = useState<string | null>(null)
   const [copiedImageKey, setCopiedImageKey] = useState<string | null>(null)
+  const [wrapMode, setWrapMode] = useState<'auto' | 'wrap' | 'nowrap'>('auto')
+  const [tableStyles, setTableStyles] = useState<Record<string, TableStyle>>({})
+  const [copiedTableKey, setCopiedTableKey] = useState<string | null>(null)
 
   const paneRef = useRef<HTMLElement>(null)
   const contentSearchRef = useRef<HTMLInputElement>(null)
@@ -97,6 +102,18 @@ export default function EditorPane({
   }, [note, contentQuery])
 
   const imageRefs = useMemo(() => (note ? extractImageRefs(note.body) : []), [note])
+  const hasTables = useMemo(() => (note ? hasMarkdownTable(note.body) : false), [note])
+  const noWrap = wrapMode === 'nowrap' || (wrapMode === 'auto' && hasTables)
+
+  const noteTableStyles = useMemo(() => {
+    if (!note) return {}
+    const prefix = `${note.id}:`
+    const scoped: Record<string, TableStyle> = {}
+    for (const [key, style] of Object.entries(tableStyles)) {
+      if (key.startsWith(prefix)) scoped[key.slice(prefix.length)] = style
+    }
+    return scoped
+  }, [note, tableStyles])
 
   useEffect(() => {
     if (!imageNotice) return
@@ -109,6 +126,12 @@ export default function EditorPane({
     const timer = window.setTimeout(() => setCopiedImageKey(null), 1800)
     return () => window.clearTimeout(timer)
   }, [copiedImageKey])
+
+  useEffect(() => {
+    if (!copiedTableKey) return
+    const timer = window.setTimeout(() => setCopiedTableKey(null), 1800)
+    return () => window.clearTimeout(timer)
+  }, [copiedTableKey])
 
   function showImageNotice(message: string) {
     setImageNotice(message)
@@ -144,9 +167,26 @@ export default function EditorPane({
       .filter((file): file is File => file !== null)
     const fallbackFiles = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith('image/'))
     const files = itemFiles.length ? itemFiles : fallbackFiles
-    if (!files.length) return
+    if (files.length) {
+      event.preventDefault()
+      void ingestImageFiles(files)
+      return
+    }
+    if (!note) return
+    const html = event.clipboardData?.getData('text/html') ?? ''
+    const plain = event.clipboardData?.getData('text/plain') ?? ''
+    const adaptedTable = convertClipboardToTable(html, plain)
+    if (!adaptedTable) return
     event.preventDefault()
-    void ingestImageFiles(files)
+    const textarea = bodyInputRef.current
+    const start = textarea ? textarea.selectionStart : note.body.length
+    const end = textarea ? textarea.selectionEnd : note.body.length
+    const { body, cursor } = insertImageMarkdown(note.body, start, end, adaptedTable)
+    onUpdateNote(note.id, { body })
+    showImageNotice('Table adapted')
+    window.setTimeout(() => {
+      bodyInputRef.current?.setSelectionRange(cursor, cursor)
+    }, 0)
   }
 
   function hasDraggedFiles(event: DragEvent<HTMLElement>): boolean {
@@ -181,6 +221,23 @@ export default function EditorPane({
       setCopiedImageKey(key)
     } catch (error) {
       showImageNotice(error instanceof Error ? error.message : 'Could not copy image to clipboard.')
+    }
+  }
+
+  function handleChangeTableStyle(tableKey: string, style: TableStyle) {
+    if (!note) return
+    setTableStyles((current) => ({ ...current, [`${note.id}:${tableKey}`]: style }))
+  }
+
+  async function handleCopyTable(formattedText: string, tableKey: string) {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+        throw new Error('Clipboard copy is not supported in this browser.')
+      }
+      await navigator.clipboard.writeText(formattedText)
+      setCopiedTableKey(tableKey)
+    } catch (error) {
+      showImageNotice(error instanceof Error ? error.message : 'Could not copy table to clipboard.')
     }
   }
 
@@ -303,6 +360,16 @@ export default function EditorPane({
               </button>
               <button
                 type="button"
+                className={`editor-wrap-button ${noWrap ? 'active' : ''}`}
+                data-tooltip={noWrap ? 'Line wrap off (horizontal scroll)' : 'Line wrap on'}
+                aria-label="Toggle line wrap"
+                aria-pressed={noWrap}
+                onClick={() => setWrapMode(noWrap ? 'wrap' : 'nowrap')}
+              >
+                {noWrap ? '[nowrap]' : '[wrap]'}
+              </button>
+              <button
+                type="button"
                 className="editor-image-button"
                 data-tooltip="Insert image"
                 aria-label="Insert image"
@@ -395,6 +462,10 @@ export default function EditorPane({
                 images,
                 onCopyImage: (src, alt, key) => { void handleCopyImage(src, alt, key) },
                 copiedImageKey,
+                tableStyles: noteTableStyles,
+                onChangeTableStyle: handleChangeTableStyle,
+                onCopyTable: (text, key) => { void handleCopyTable(text, key) },
+                copiedTableKey,
               })}
             </article>
           ) : (
@@ -406,14 +477,15 @@ export default function EditorPane({
                 onDrop={handleEditorDrop}
               >
                 {contentQuery && (
-                  <div ref={bodyHighlightRef} className="body-highlight" aria-hidden="true">
+                  <div ref={bodyHighlightRef} className={`body-highlight ${noWrap ? 'no-wrap' : ''}`} aria-hidden="true">
                     {highlightMatches(note.body || 'Write in Markdown…', contentQuery)}
                   </div>
                 )}
                 <textarea
                   aria-label="Note body"
                   ref={bodyInputRef}
-                  className={`body-input ${contentQuery ? 'search-overlay-input' : ''}`}
+                  className={`body-input ${contentQuery ? 'search-overlay-input' : ''} ${noWrap ? 'no-wrap' : ''}`}
+                  wrap={noWrap ? 'off' : 'soft'}
                   onScroll={(event) => {
                     if (bodyHighlightRef.current) {
                       bodyHighlightRef.current.scrollTop = event.currentTarget.scrollTop

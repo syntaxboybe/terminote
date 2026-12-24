@@ -45,4 +45,51 @@ describe('renderMarkdown', () => {
     expect(output).not.toContain('<img')
     expect(output).toContain('javascript:alert(1)')
   })
+  it('renders ASCII grid, Unicode box, and GFM tables with default styles, preserved tree indentation, and escaped HTML', () => {
+    const asciiGrid = [
+      '+---+-----------------------+--------+',
+      '| # | Tree Node             | Status |',
+      '+---+-----------------------+--------+',
+      '| 1 | ▼ Accounting          | Active |',
+      '| 2 |     ├── Balance Sheet | <img onerror=alert(1)> |',
+      '+---+-----------------------+--------+',
+    ].join('\n')
+    const asciiHtml = renderToStaticMarkup(
+      <>
+        {renderMarkdown(asciiGrid, {
+          onChangeTableStyle: () => {},
+          onCopyTable: () => {},
+        })}
+      </>,
+    )
+    expect(asciiHtml).toContain('class="md-table md-table-grid"')
+    expect(asciiHtml).toContain('<th scope="col" class="align-left">Tree Node</th>')
+    expect(asciiHtml).toContain('>    ├── Balance Sheet</td>')
+    expect(asciiHtml).toContain('&lt;img onerror=alert(1)&gt;')
+    expect(asciiHtml).not.toContain('<img')
+    expect(asciiHtml).toContain('[grid]')
+    expect(asciiHtml).toContain('[box]')
+    expect(asciiHtml).toContain('[minimal]')
+    expect(asciiHtml).toContain('[striped]')
+    expect(asciiHtml).toContain('[copy]')
+
+    const unicodeHtml = render([
+      '┌───┬──────┐',
+      '│ A │ B    │',
+      '├───┼──────┤',
+      '│ 1 │ two  │',
+      '└───┴──────┘',
+    ].join('\n'))
+    expect(unicodeHtml).toContain('class="md-table md-table-box"')
+
+    const gfmHtml = renderToStaticMarkup(
+      <>
+        {renderMarkdown('| Left | Right |\n| :--- | ---: |\n| a | 42 |', {
+          tableStyles: { 'table-0': 'striped' },
+        })}
+      </>,
+    )
+    expect(gfmHtml).toContain('class="md-table md-table-striped"')
+    expect(gfmHtml).toContain('class="align-right"')
+  })
 })
