@@ -7,7 +7,7 @@ import { mergeNotes, validateBackup } from './backup'
 import type { Backup, Note, NoteStatus } from './backup'
 import { persistNotes } from './persistence'
 import { mergeConcurrentNotes } from './sync'
-import { deleteFolderTree, hasFollowingFolderSibling, isFolderOrDescendant, renameFolderTree } from './folders'
+import { deleteFolderTree, hasFollowingFolderSibling, isFolderOrDescendant, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
 import { shouldHandleGlobalShortcut } from './shortcuts'
 import { markdownToNote, noteToMarkdown, safeFileSegment, uniqueArchivePath } from './markdownFiles'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
@@ -83,7 +83,7 @@ function loadNotes(): Note[] {
 function loadFolders(): string[] {
   try {
     const saved = localStorage.getItem(FOLDER_KEY)
-    return saved ? JSON.parse(saved) : ['Inbox', 'Projects', 'Archive']
+    return normalizeFolderTree(saved ? JSON.parse(saved) : ['Inbox', 'Projects', 'Archive'])
   } catch {
     return ['Inbox', 'Projects', 'Archive']
   }
@@ -221,7 +221,7 @@ function App() {
       if (event.key === FOLDER_KEY && event.newValue) {
         try {
           const incoming: unknown = JSON.parse(event.newValue)
-          if (Array.isArray(incoming) && incoming.every((folder) => typeof folder === 'string')) setFolders(incoming)
+          if (Array.isArray(incoming) && incoming.every((folder) => typeof folder === 'string')) setFolders(normalizeFolderTree(incoming))
         } catch { /* Ignore malformed cross-tab folder updates. */ }
         return
       }
@@ -360,7 +360,7 @@ function App() {
   const hasListPane = hasPaneKind(paneTree, 'list')
   const visibleFolders = useMemo(() => {
     const needle = query.toLowerCase().trim()
-    const allowed = folders.filter((folder) => showHidden || !hiddenFolders.includes(folder))
+    const allowed = normalizeFolderTree(folders).filter((folder) => showHidden || !hiddenFolders.includes(folder))
     if (needle) {
       const matched = new Set<string>()
       for (const folder of allowed) {
@@ -1358,16 +1358,7 @@ function App() {
 
   function reorderFolder(targetFolder: string, position: 'before' | 'after' = 'before') {
     if (!draggedFolder || draggedFolder === targetFolder) return
-    setFolders((all) => {
-      const from = all.indexOf(draggedFolder)
-      const to = all.indexOf(targetFolder)
-      if (from < 0 || to < 0) return all
-      const next = [...all]
-      const [moved] = next.splice(from, 1)
-      const targetIndex = next.indexOf(targetFolder)
-      next.splice(Math.max(0, targetIndex + (position === 'after' ? 1 : 0)), 0, moved)
-      return next
-    })
+    setFolders((all) => reorderFolderTree(all, draggedFolder, targetFolder, position))
     setDraggedFolder(null)
     setFolderDropTarget(null)
   }
@@ -1561,8 +1552,12 @@ function App() {
     const name = newFolderValue.trim()
     const fullName = newFolderParent ? `${newFolderParent}/${name}` : name
     if (!name || folders.includes(fullName)) return
-    setFolders((all) => [...all, fullName])
-    if (newFolderParent) setExpandedFolders((all) => all.includes(newFolderParent) ? all : [...all, newFolderParent])
+    setFolders((all) => normalizeFolderTree([...all, fullName]))
+    if (newFolderParent) {
+      const ancestorParts = newFolderParent.split('/')
+      const ancestors = ancestorParts.map((_, index) => ancestorParts.slice(0, index + 1).join('/'))
+      setExpandedFolders((all) => [...new Set([...all, ...ancestors])])
+    }
     setFolderFilter(fullName)
     setNewFolderOpen(false)
     setNewFolderParent(null)
@@ -1735,7 +1730,7 @@ function App() {
         return note
       })
       setNotes((all) => [...unique, ...all])
-      setFolders((all) => [...new Set([...all, ...unique.flatMap((note) => note.folder.split('/').map((_, index, parts) => parts.slice(0, index + 1).join('/')))])])
+      setFolders((all) => normalizeFolderTree([...all, ...unique.flatMap((note) => note.folder.split('/').map((_, index, parts) => parts.slice(0, index + 1).join('/')))]))
       assignNoteToEditor(unique[0].id)
       setFolderFilter(unique[0].folder)
     } catch (error) {
@@ -1767,7 +1762,7 @@ function App() {
             ...(Object.keys(recoveryImages).length ? { images: recoveryImages } : {}),
           })
           setNotes(validated.notes)
-          setFolders(validated.folders)
+          setFolders(normalizeFolderTree(validated.folders))
           void putImages(incomingImages).then(() => {
             setImages(validated.images)
             syncPrunedImages(validated.notes)
@@ -1777,7 +1772,7 @@ function App() {
         } else {
           const merged = mergeNotes(notes, validated.notes)
           setNotes(merged)
-          setFolders((current) => [...new Set([...current, ...validated.folders])])
+          setFolders((current) => normalizeFolderTree([...current, ...validated.folders]))
           if (incomingImages.length) {
             void putImages(incomingImages)
             setImages((current) => ({ ...current, ...validated.images }))

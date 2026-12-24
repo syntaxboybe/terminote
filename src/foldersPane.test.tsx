@@ -187,4 +187,43 @@ describe('folders pane and menu keyboard navigation', () => {
     fireEvent.click(renamed)
     expect(document.querySelector('[data-folder-name="Work/Gamma/Deep"]')).toBeTruthy()
   })
+
+  it('places newly created sub-folders directly under their parent and heals detached storage order', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify(seedNotes))
+    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Inbox', 'Archive', 'Projects', 'Projects/test', 'Projects/testing']))
+    render(<App />)
+
+    // Open Archive folder menu and create sub-folder "tet"
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions for Archive' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create sub-folder' }))
+    const input = screen.getByRole('textbox', { name: 'New folder name' })
+    fireEvent.change(input, { target: { value: 'tet' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => {
+      const renderedOrder = [...document.querySelectorAll<HTMLElement>('[data-folder-name]')].map(
+        (el) => el.getAttribute('data-folder-name'),
+      )
+      expect(renderedOrder).toEqual([
+        'Inbox',
+        'Archive',
+        'Archive/tet',
+        'Projects',
+        'Projects/test',
+        'Projects/testing',
+      ])
+    })
+
+    // Also verify already-detached saved folders heal immediately on mount
+    cleanup()
+    localStorage.setItem(
+      'terminote.folders.v1',
+      JSON.stringify(['Inbox', 'Archive', 'Projects', 'Projects/test', 'Archive/tet']),
+    )
+    render(<App />)
+    const healedOrder = [...document.querySelectorAll<HTMLElement>('[data-folder-name]')].map(
+      (el) => el.getAttribute('data-folder-name'),
+    )
+    expect(healedOrder).toEqual(['Inbox', 'Archive', 'Archive/tet', 'Projects', 'Projects/test'])
+  })
 })

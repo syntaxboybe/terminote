@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deleteFolderTree, hasFollowingFolderSibling, renameFolderTree } from './folders'
+import { deleteFolderTree, hasFollowingFolderSibling, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
 import type { Note } from './backup'
 
 const note = (id: string, folder: string): Note => ({ id, title: id, body: '', folder, tags: [], status: 'active', createdAt: 1, updatedAt: 1 })
@@ -42,5 +42,65 @@ describe('folder tree operations', () => {
   it('includes descendant note paths even if folder registry is incomplete', () => {
     const result = renameFolderTree(['Projects'], [note('n', 'Projects/MissingChild')], 'Projects', 'Work')
     expect(result.ok && result.notes[0].folder).toBe('Work/MissingChild')
+  })
+
+  it('normalizes detached sub-folders directly under their parent while preserving sibling order', () => {
+    const detached = ['Inbox', 'Archive', 'Projects', 'Projects/test', 'Projects/testing', 'Archive/tet']
+    expect(normalizeFolderTree(detached)).toEqual([
+      'Inbox',
+      'Archive',
+      'Archive/tet',
+      'Projects',
+      'Projects/test',
+      'Projects/testing',
+    ])
+
+    const deepDetached = [
+      'Projects',
+      'Projects/ERP',
+      'Projects/ERP/Revisions',
+      'Projects/HRM',
+      'Projects/HRM/Enhancements',
+      'Projects/ERP/Revisions/v2',
+    ]
+    expect(normalizeFolderTree(deepDetached)).toEqual([
+      'Projects',
+      'Projects/ERP',
+      'Projects/ERP/Revisions',
+      'Projects/ERP/Revisions/v2',
+      'Projects/HRM',
+      'Projects/HRM/Enhancements',
+    ])
+  })
+
+  it('keeps renamed sub-folders grouped under their parent folder', () => {
+    const folders = ['Inbox', 'Archive', 'Archive/tet', 'Projects', 'Projects/test']
+    const result = renameFolderTree(folders, [note('n', 'Archive/tet')], 'Archive/tet', 'done')
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.folders).toEqual(['Inbox', 'Archive', 'Archive/done', 'Projects', 'Projects/test'])
+    }
+  })
+
+  it('reorders sibling subtrees together without detaching children or dropping into descendants', () => {
+    const folders = ['Inbox', 'Archive', 'Archive/tet', 'Projects', 'Projects/test', 'Projects/testing']
+    expect(reorderFolderTree(folders, 'Projects', 'Archive', 'before')).toEqual([
+      'Inbox',
+      'Projects',
+      'Projects/test',
+      'Projects/testing',
+      'Archive',
+      'Archive/tet',
+    ])
+    expect(reorderFolderTree(folders, 'Projects/testing', 'Projects/test', 'before')).toEqual([
+      'Inbox',
+      'Archive',
+      'Archive/tet',
+      'Projects',
+      'Projects/testing',
+      'Projects/test',
+    ])
+    expect(reorderFolderTree(folders, 'Projects', 'Projects/test', 'after')).toEqual(folders)
+    expect(reorderFolderTree(folders, 'Archive/tet', 'Projects', 'after')).toEqual(folders)
   })
 })

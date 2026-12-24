@@ -4,12 +4,80 @@ export function isFolderOrDescendant(candidate: string, folder: string) {
   return candidate === folder || candidate.startsWith(`${folder}/`)
 }
 
+export function folderParent(folder: string) {
+  const slash = folder.lastIndexOf('/')
+  return slash >= 0 ? folder.slice(0, slash) : ''
+}
+
+export function normalizeFolderTree(folders: string[]): string[] {
+  const unique: string[] = []
+  const seen = new Set<string>()
+  for (const folder of folders) {
+    if (!folder || seen.has(folder)) continue
+    seen.add(folder)
+    unique.push(folder)
+  }
+
+  const roots: string[] = []
+  const childrenByParent = new Map<string, string[]>()
+  for (const folder of unique) {
+    const parent = folderParent(folder)
+    if (parent && seen.has(parent)) {
+      const siblings = childrenByParent.get(parent)
+      if (siblings) siblings.push(folder)
+      else childrenByParent.set(parent, [folder])
+    } else {
+      roots.push(folder)
+    }
+  }
+
+  const ordered: string[] = []
+  const visit = (node: string) => {
+    ordered.push(node)
+    const children = childrenByParent.get(node)
+    if (!children) return
+    for (const child of children) visit(child)
+  }
+  for (const root of roots) visit(root)
+  return ordered
+}
+
+export function reorderFolderTree(
+  folders: string[],
+  draggedFolder: string,
+  targetFolder: string,
+  position: 'before' | 'after' = 'before',
+): string[] {
+  const ordered = normalizeFolderTree(folders)
+  if (!draggedFolder || !targetFolder || draggedFolder === targetFolder) return ordered
+  if (!ordered.includes(draggedFolder) || !ordered.includes(targetFolder)) return ordered
+  if (isFolderOrDescendant(targetFolder, draggedFolder)) return ordered
+  if (folderParent(draggedFolder) !== folderParent(targetFolder)) return ordered
+
+  const draggedSubtree = ordered.filter((item) => isFolderOrDescendant(item, draggedFolder))
+  const remaining = ordered.filter((item) => !isFolderOrDescendant(item, draggedFolder))
+  const targetStart = remaining.indexOf(targetFolder)
+  if (targetStart < 0) return ordered
+
+  let insertAt = targetStart
+  if (position === 'after') {
+    let targetEnd = targetStart + 1
+    while (targetEnd < remaining.length && isFolderOrDescendant(remaining[targetEnd], targetFolder)) {
+      targetEnd += 1
+    }
+    insertAt = targetEnd
+  }
+
+  return [
+    ...remaining.slice(0, insertAt),
+    ...draggedSubtree,
+    ...remaining.slice(insertAt),
+  ]
+}
+
 export function hasFollowingFolderSibling(folders: string[], folder: string) {
-  const parent = folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : ''
-  const siblings = folders.filter((candidate) => {
-    const candidateParent = candidate.includes('/') ? candidate.slice(0, candidate.lastIndexOf('/')) : ''
-    return candidateParent === parent
-  })
+  const parent = folderParent(folder)
+  const siblings = folders.filter((candidate) => folderParent(candidate) === parent)
   return siblings.indexOf(folder) < siblings.length - 1
 }
 
@@ -18,7 +86,7 @@ export function folderSubtree(folders: string[], folder: string) {
 }
 
 export function renameFolderTree(folders: string[], notes: Note[], folder: string, newName: string) {
-  const parent = folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : ''
+  const parent = folderParent(folder)
   const destination = parent ? `${parent}/${newName}` : newName
   const subtree = folderSubtree(folders, folder)
   const mapped = subtree.map((item) => `${destination}${item.slice(folder.length)}`)
@@ -27,7 +95,7 @@ export function renameFolderTree(folders: string[], notes: Note[], folder: strin
   return {
     ok: true as const,
     destination,
-    folders: [...folders.filter((item) => !subtree.includes(item)), ...mapped],
+    folders: normalizeFolderTree([...folders.filter((item) => !subtree.includes(item)), ...mapped]),
     notes: notes.map((note) => isFolderOrDescendant(note.folder, folder)
       ? { ...note, folder: `${destination}${note.folder.slice(folder.length)}` }
       : note),
