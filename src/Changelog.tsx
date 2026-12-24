@@ -7,6 +7,15 @@ export default function Changelog({ version }: ChangelogProps) {
         <p className="changelog-eyebrow">Release notes</p>
         <h1 id="changelog-title">Terminote <span>v{version}</span></h1>
         <p>What’s new in this beta release.</p>
+        <a
+          className="changelog-repo-link"
+          href="https://github.com/syntaxboybe/terminote"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Contribute on GitHub"
+        >
+          [github: syntaxboybe/terminote — open source &amp; contributions welcome]
+        </a>
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">

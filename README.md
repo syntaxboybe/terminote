@@ -1,6 +1,14 @@
 # Terminote
 
-**Current beta:** `0.1.0-beta.3` · [Changelog](CHANGELOG.md)
+**Current beta:** `0.1.0-beta.3` · [Changelog](CHANGELOG.md) · [GitHub](https://github.com/syntaxboybe/terminote)
+
+## Open source & contributing
+
+Terminote is open source and welcomes contributions — bug reports, feature ideas, docs, and pull requests are all open on [github.com/syntaxboybe/terminote](https://github.com/syntaxboybe/terminote).
+
+1. Fork and clone `https://github.com/syntaxboybe/terminote.git`
+2. Run `npm ci` and `npm run dev`
+3. Before opening a PR, verify `npm run lint`, `npm test`, `npm run build`, and `npm run test:e2e`
 
 ## Install and offline use
 

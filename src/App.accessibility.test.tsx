@@ -507,4 +507,24 @@ describe('modal accessibility', () => {
 
     expect((await axe.run(document.body)).violations).toEqual([])
   })
+
+  it('links to the open-source GitHub repository in the sidebar footer and changelog page', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    render(<App />)
+
+    const repoLink = screen.getByRole('link', { name: 'GitHub repository (open source)' }) as HTMLAnchorElement
+    expect(repoLink.href).toBe('https://github.com/syntaxboybe/terminote')
+    expect(repoLink.target).toBe('_blank')
+    expect(repoLink.rel).toContain('noopener')
+    expect(repoLink.rel).toContain('noreferrer')
+    expect(repoLink.textContent).toContain('[github]')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open changelog' }))
+    const changelogRepoLink = screen.getByRole('link', { name: 'Contribute on GitHub' }) as HTMLAnchorElement
+    expect(changelogRepoLink.href).toBe('https://github.com/syntaxboybe/terminote')
+    expect(changelogRepoLink.target).toBe('_blank')
+    expect(changelogRepoLink.rel).toContain('noopener')
+
+    expect((await axe.run(document.body)).violations).toEqual([])
+  })
 })

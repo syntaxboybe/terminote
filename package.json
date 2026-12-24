@@ -3,6 +3,14 @@
   "private": true,
   "version": "0.1.0-beta.3",
   "type": "module",
+  "homepage": "https://github.com/syntaxboybe/terminote",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/syntaxboybe/terminote.git"
+  },
+  "bugs": {
+    "url": "https://github.com/syntaxboybe/terminote/issues"
+  },
   "scripts": {
     "dev": "vite",
     "prebuild": "node scripts/sync-version.mjs",
