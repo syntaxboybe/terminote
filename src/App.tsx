@@ -7,7 +7,7 @@ import { mergeNotes, validateBackup } from './backup'
 import type { Backup, Note, NoteStatus } from './backup'
 import { persistNotes } from './persistence'
 import { mergeConcurrentNotes } from './sync'
-import { deleteFolderTree, hasFollowingFolderSibling, isFolderOrDescendant, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
+import { deleteFolderTree, expandFolderAncestors, hasFollowingFolderSibling, isFolderOrDescendant, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
 import { shouldHandleGlobalShortcut } from './shortcuts'
 import { markdownToNote, noteToMarkdown, safeFileSegment, uniqueArchivePath } from './markdownFiles'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
@@ -360,7 +360,9 @@ function App() {
   const hasListPane = hasPaneKind(paneTree, 'list')
   const visibleFolders = useMemo(() => {
     const needle = query.toLowerCase().trim()
-    const allowed = normalizeFolderTree(folders).filter((folder) => showHidden || !hiddenFolders.includes(folder))
+    const allowed = normalizeFolderTree(folders).filter(
+      (folder) => showHidden || !hiddenFolders.some((hidden) => isFolderOrDescendant(folder, hidden)),
+    )
     if (needle) {
       const matched = new Set<string>()
       for (const folder of allowed) {
@@ -1549,13 +1551,14 @@ function App() {
   }
 
   function submitNewFolder() {
-    const name = newFolderValue.trim()
-    const fullName = newFolderParent ? `${newFolderParent}/${name}` : name
-    if (!name || folders.includes(fullName)) return
-    setFolders((all) => normalizeFolderTree([...all, fullName]))
-    if (newFolderParent) {
-      const ancestorParts = newFolderParent.split('/')
-      const ancestors = ancestorParts.map((_, index) => ancestorParts.slice(0, index + 1).join('/'))
+    const cleanName = newFolderValue.split('/').map((part) => part.trim()).filter(Boolean).join('/')
+    const rawFull = newFolderParent ? `${newFolderParent}/${cleanName}` : cleanName
+    const chain = expandFolderAncestors(rawFull)
+    const fullName = chain[chain.length - 1]
+    if (!cleanName || !fullName || folders.includes(fullName)) return
+    setFolders((all) => normalizeFolderTree([...all, ...chain]))
+    const ancestors = chain.slice(0, -1)
+    if (ancestors.length) {
       setExpandedFolders((all) => [...new Set([...all, ...ancestors])])
     }
     setFolderFilter(fullName)

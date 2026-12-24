@@ -226,4 +226,33 @@ describe('folders pane and menu keyboard navigation', () => {
     )
     expect(healedOrder).toEqual(['Inbox', 'Archive', 'Archive/tet', 'Projects', 'Projects/test'])
   })
+
+  it('hides descendants when a parent folder is hidden and nests multi-segment new folders under their parent', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify(seedNotes))
+    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Inbox', 'Archive', 'Projects']))
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions for Archive' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create sub-folder' }))
+    const input = screen.getByRole('textbox', { name: 'New folder name' })
+    fireEvent.change(input, { target: { value: '2026/Q4' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await waitFor(() => {
+      const order = [...document.querySelectorAll<HTMLElement>('[data-folder-name]')].map(
+        (el) => el.getAttribute('data-folder-name'),
+      )
+      expect(order).toEqual(['Inbox', 'Archive', 'Archive/2026', 'Archive/2026/Q4', 'Projects'])
+    })
+
+    // Hide parent Archive -> hides Archive/2026 and Archive/2026/Q4 too (no floating orphans)
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions for Archive' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Hide from sidebar' }))
+    await waitFor(() => {
+      const visible = [...document.querySelectorAll<HTMLElement>('[data-folder-name]')].map(
+        (el) => el.getAttribute('data-folder-name'),
+      )
+      expect(visible).toEqual(['Inbox', 'Projects'])
+    })
+  })
 })

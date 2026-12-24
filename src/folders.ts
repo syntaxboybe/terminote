@@ -9,6 +9,11 @@ export function folderParent(folder: string) {
   return slash >= 0 ? folder.slice(0, slash) : ''
 }
 
+export function expandFolderAncestors(rawPath: string): string[] {
+  const segments = rawPath.split('/').map((part) => part.trim()).filter(Boolean)
+  return segments.map((_, index) => segments.slice(0, index + 1).join('/'))
+}
+
 export function normalizeFolderTree(folders: string[]): string[] {
   const unique: string[] = []
   const seen = new Set<string>()

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deleteFolderTree, hasFollowingFolderSibling, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
+import { deleteFolderTree, expandFolderAncestors, hasFollowingFolderSibling, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
 import type { Note } from './backup'
 
 const note = (id: string, folder: string): Note => ({ id, title: id, body: '', folder, tags: [], status: 'active', createdAt: 1, updatedAt: 1 })
@@ -102,5 +102,10 @@ describe('folder tree operations', () => {
     ])
     expect(reorderFolderTree(folders, 'Projects', 'Projects/test', 'after')).toEqual(folders)
     expect(reorderFolderTree(folders, 'Archive/tet', 'Projects', 'after')).toEqual(folders)
+  })
+
+  it('expands multi-segment folder paths into clean ancestor chains', () => {
+    expect(expandFolderAncestors('Archive / 2026 / Q4')).toEqual(['Archive', 'Archive/2026', 'Archive/2026/Q4'])
+    expect(expandFolderAncestors('///')).toEqual([])
   })
 })
