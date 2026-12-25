@@ -6,7 +6,7 @@
 
 /* Catppuccin Mocha */
 .theme-catppuccin-mocha {
-  --black: #11111b; --panel: #181825; --panel-2: #1e1e2e; --line: #313244; --line-bright: #45475a;
+  --black: #11111b; --panel: #181825; --panel-2: #1e1e2e; --sidebar-bg: #181825; --list-bg: #181825; --editor-bg: #181825; --line: #313244; --line-bright: #45475a;
   --text: #cdd6f4; --muted: #9399b2; --green: #a6e3a1; --green-dim: #74c7ec; --amber: #f9e2af; --red: #f38ba8; --board-bg: #181825; --card-bg: #1e1e2e; --card-border: #313244;
 }
 .theme-catppuccin-mocha .topbar, .theme-catppuccin-mocha .sidebar { background: #181825; }
@@ -17,7 +17,7 @@
 
 /* Catppuccin Latte */
 .theme-catppuccin-latte {
-  --black: #eff1f5; --panel: #e6e9ef; --panel-2: #dce0e8; --line: #ccd0da; --line-bright: #bcc0cc;
+  --black: #eff1f5; --panel: #e6e9ef; --panel-2: #dce0e8; --sidebar-bg: #e6e9ef; --list-bg: #f5f5f5; --editor-bg: #f5f5f5; --line: #ccd0da; --line-bright: #bcc0cc;
   --text: #4c4f69; --muted: #7c7f93; --green: #40a02b; --green-dim: #1e66f5; --amber: #df8e1d; --red: #d20f39; --board-bg: #f5f5f5; --card-bg: #ffffff; --card-border: #ccd0da;
 }
 .theme-catppuccin-latte .topbar, .theme-catppuccin-latte .sidebar { background: #e6e9ef; }
@@ -32,7 +32,7 @@
 
 /* Rosé Pine */
 .theme-rose-pine {
-  --black: #191724; --panel: #1f1d2e; --panel-2: #26233a; --line: #403d52; --line-bright: #524f67;
+  --black: #191724; --panel: #1f1d2e; --panel-2: #26233a; --sidebar-bg: #1f1d2e; --list-bg: #1f1d2e; --editor-bg: #1f1d2e; --line: #403d52; --line-bright: #524f67;
   --text: #e0def4; --muted: #908caa; --green: #9ccfd8; --green-dim: #c4a7e7; --amber: #f6c177; --red: #eb6f92; --board-bg: #1f1d2e; --card-bg: #26233a; --card-border: #403d52;
 }
 .theme-rose-pine .topbar, .theme-rose-pine .sidebar, .theme-rose-pine .note-list { background: #1f1d2e; }
@@ -42,7 +42,7 @@
 
 /* Rosé Pine Dawn */
 .theme-rose-pine-dawn {
-  --black: #faf4ed; --panel: #f2e9e1; --panel-2: #eadfd7; --line: #dfd3c8; --line-bright: #cec0b5;
+  --black: #faf4ed; --panel: #f2e9e1; --panel-2: #eadfd7; --sidebar-bg: #f2e9e1; --list-bg: #fffaf3; --editor-bg: #fffaf3; --line: #dfd3c8; --line-bright: #cec0b5;
   --text: #575279; --muted: #9893a5; --green: #286983; --green-dim: #907aa9; --amber: #ea9d34; --red: #b4637a; --board-bg: #fffaf3; --card-bg: #f2e9e1; --card-border: #dfd3c8;
 }
 .theme-rose-pine-dawn .topbar, .theme-rose-pine-dawn .sidebar { background: #f2e9e1; }

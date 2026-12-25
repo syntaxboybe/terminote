@@ -40,6 +40,7 @@ type EditorPaneProps = {
   onToggleNoteHidden: (noteId: string) => void
   onExportMarkdown: (note: Note) => void
   onPresentNote?: (noteId: string, tableStyles: Record<string, TableStyle>) => void
+  onPreviewChange?: (paneId: string, preview: boolean) => void
   onCreateNote: () => void
   onRetrySave: () => void
   onContextMenu: (event: ReactMouseEvent<HTMLElement>, paneId: string) => void
@@ -65,6 +66,7 @@ export default function EditorPane({
   onToggleNoteHidden,
   onExportMarkdown,
   onPresentNote,
+  onPreviewChange,
   onCreateNote,
   onRetrySave,
   onContextMenu,
@@ -255,6 +257,10 @@ export default function EditorPane({
   useEffect(() => {
     noteTableStylesRef.current = noteTableStyles
   }, [noteTableStyles])
+
+  useEffect(() => {
+    onPreviewChange?.(paneId, showPreview)
+  }, [paneId, showPreview, onPreviewChange])
 
   useEffect(() => {
     registerHandle(paneId, {

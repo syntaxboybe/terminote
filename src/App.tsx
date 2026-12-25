@@ -181,6 +181,7 @@ function App() {
   const [bulkState, setBulkState] = useState<{ scope: string; active: boolean; ids: string[] }>({ scope: 'All notes', active: false, ids: [] })
   const [keybindHelp, setKeybindHelp] = useState(false)
   const [changelogOpen, setChangelogOpen] = useState(false)
+  const [previewPaneIds, setPreviewPaneIds] = useState<Record<string, boolean>>({})
   const [presentingState, setPresentingState] = useState<{
     deckTitle: string
     noteIds: string[]
@@ -196,6 +197,9 @@ function App() {
   const registerEditorHandle = useCallback((paneId: string, handle: EditorPaneHandle | null) => {
     if (handle) editorHandlesRef.current.set(paneId, handle)
     else editorHandlesRef.current.delete(paneId)
+  }, [])
+  const handleEditorPreviewChange = useCallback((paneId: string, preview: boolean) => {
+    setPreviewPaneIds((current) => (Boolean(current[paneId]) === preview ? current : { ...current, [paneId]: preview }))
   }, [])
 
   useEffect(() => {
@@ -1909,8 +1913,33 @@ function App() {
     })
   }
 
-  function renderSidebarPane(paneId: string) {
+  function renderPaneFrame(
+    paneId: string,
+    kind: PaneKind | 'changelog',
+    label: string,
+    content: ReactNode,
+    extraClassName = '',
+  ) {
+    const isFocused = kind !== 'changelog' && activeFocusedPaneId === paneId
     return (
+      <div
+        key={paneId}
+        className={`pane-frame pane-frame-${kind} ${isFocused ? 'pane-focused' : ''} ${extraClassName}`.trim()}
+        onMouseDown={kind !== 'changelog' ? () => focusPaneById(paneId, false) : undefined}
+      >
+        <div className="pane-frame-head" aria-hidden="true">
+          <span className="pane-frame-label">{label}</span>
+        </div>
+        {content}
+      </div>
+    )
+  }
+
+  function renderSidebarPane(paneId: string) {
+    return renderPaneFrame(
+      paneId,
+      'sidebar',
+      '[folders]',
       <aside
         className={`sidebar ${mobileNav ? 'open' : ''} ${activeFocusedPaneId === paneId ? 'pane-focused' : ''}`}
         data-pane="sidebar"
@@ -1927,12 +1956,16 @@ function App() {
           {!visibleFolders.length && (query.trim() ? <p className="empty-folders">No matching folders.</p> : <div className="empty-folders-cta"><p>No folders yet.</p><button type="button" className="primary-button" data-tooltip="Create folder (Shift+D / a)" aria-label="Add new folder" onClick={() => addFolder()}>[add new folder]</button></div>)}
         </div>
         <div className="sidebar-foot"><button className="changelog-link" data-tooltip={changelogOpen ? 'Back to notes (Shift+R / Esc)' : 'Release notes (Shift+R)'} aria-label={changelogOpen ? 'Back to notes' : 'Open changelog'} onClick={() => { setChangelogOpen((open) => !open); setMobileNav(false) }}><span>{changelogOpen ? renderMnemonicLabel('return') : renderMnemonicLabel('releases')}</span><span>v{APP_VERSION}</span></button><a className="repo-link" href="https://github.com/syntaxboybe/terminote" target="_blank" rel="noopener noreferrer" data-tooltip="Open source on GitHub" aria-label="GitHub repository (open source)"><span>[github]</span><span>contribute</span></a><span className="copyright">© {new Date().getFullYear()} syntaxboybe</span></div>
-      </aside>
+      </aside>,
+      mobileNav ? 'open' : '',
     )
   }
 
   function renderListPane(paneId: string) {
-    return (
+    return renderPaneFrame(
+      paneId,
+      'list',
+      '[notes]',
       <section
         className={`note-list ${activeFocusedPaneId === paneId ? 'pane-focused' : ''}`}
         data-pane="list"
@@ -1947,7 +1980,7 @@ function App() {
         {viewMode === 'list' ? <div className="notes">{filteredNotes.map((note) => { const isBulkSelected = activeSelectedIds.includes(note.id); return <article key={note.id} data-note-id={note.id} draggable onPointerDown={(event) => startTouchNoteDrag(note.id, event)} onDragStart={(event) => startNoteDrag(event, note)} onDragOver={(event) => { event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setNoteDropTarget({ id: note.id, position }) }} onDragLeave={() => setNoteDropTarget(null)} onDrop={() => reorderNote(note.id, noteDropTarget?.position)} onDragEnd={() => { setDraggedNoteId(null); setNoteDropTarget(null) }} className={`note-card ${note.id === selectedId ? 'selected' : ''} ${isBulkSelected ? 'bulk-selected' : ''} ${note.hidden ? 'hidden-note' : ''} ${noteDropTarget?.id === note.id ? `drop-${noteDropTarget.position}` : ''}`} onClick={(event) => { if (bulkSelecting || event.shiftKey || event.ctrlKey || event.metaKey) { toggleNoteSelected(note.id); assignNoteToEditor(note.id) } else { openNote(note.id) } }} tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter') openNote(note.id) }}>
           <div className="note-card-row">{bulkSelecting && <button type="button" className={`bulk-checkbox ${isBulkSelected ? 'checked' : ''}`} aria-label={isBulkSelected ? `Deselect ${note.title || 'Untitled note'}` : `Select ${note.title || 'Untitled note'}`} aria-pressed={isBulkSelected} onClick={(event) => { event.stopPropagation(); toggleNoteSelected(note.id) }}>{isBulkSelected ? '[x]' : '[ ]'}</button>}<strong>{highlightMatches(note.title || 'Untitled note', query)}</strong><div className="note-card-actions">{folderFilter === 'Trash' ? <><button data-tooltip="Restore note" aria-label="Restore note" onClick={(event) => { event.stopPropagation(); restoreFromTrash(note.id) }}>[restore]</button><button className="delete-note-action" data-tooltip="Delete permanently" aria-label="Delete permanently" onClick={(event) => { event.stopPropagation(); permanentlyDelete(note.id) }}>[delete]</button></> : <><button data-tooltip="Preview" aria-label="Preview" onClick={(event) => { event.stopPropagation(); openNote(note.id, true) }}>[preview]</button><button data-tooltip="Edit" aria-label="Edit" onClick={(event) => { event.stopPropagation(); openNote(note.id) }}>[edit]</button><button className="delete-note-action" data-tooltip="Move to Trash" aria-label="Move to Trash" onClick={(event) => { event.stopPropagation(); requestDeleteNote(note.id) }}>[delete]</button></>}</div></div><div className="note-meta"><span className={`note-status ${note.status}`}><i className={note.status} aria-hidden="true" />{formatStatusLabel(note.status)}</span><time>{formatDateTime(note.updatedAt)}</time></div>
         </article> })}{!filteredNotes.length && <div className="empty-list">No notes found.<button aria-label="Create one" onClick={() => createNote()}>[create one]</button></div>}</div> : <div className="kanban-wrap">{draggedNoteId && <div className={`kanban-drag-status ${kanbanDropTarget ? 'active' : ''}`} role="status" aria-label="Kanban drag target">{kanbanDropTarget ? <>move to <strong>{formatStatusLabel(kanbanDropTarget.status)}</strong>{kanbanDropTarget.noteId && (() => { const targetNote = filteredNotes.find((item) => item.id === kanbanDropTarget.noteId); return targetNote ? <span> · {kanbanDropTarget.position} “{targetNote.title || 'Untitled note'}”</span> : null })()}</> : 'drag over a board column to choose destination'}</div>}<div className="kanban-board">{(['active', 'in-progress', 'done', 'archived'] as NoteStatus[]).map((status) => { const columnNotes = filteredNotes.filter((note) => note.status === status); const isTargetColumn = kanbanDropTarget?.status === status; return <section className={`kanban-column ${isTargetColumn ? 'drop-active' : ''} ${draggedNoteId ? 'drop-ready' : ''}`} key={status} data-status={status} onDragOver={(event) => { event.preventDefault(); if (draggedNoteId) setKanbanDropTarget({ status }) }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setKanbanDropTarget((current) => current?.status === status ? null : current) }} onDrop={(event) => { event.preventDefault(); if (draggedNoteId) dropNoteOnKanban(draggedNoteId, status, isTargetColumn ? kanbanDropTarget?.noteId : undefined, isTargetColumn ? kanbanDropTarget?.position : undefined) }}><header><span>{formatStatusLabel(status)}</span>{isTargetColumn && <span className="kanban-drop-badge">[drop here]</span>}<b>{columnNotes.length}</b></header><div className="kanban-cards">{columnNotes.map((note) => { const isCardTarget = isTargetColumn && kanbanDropTarget?.noteId === note.id; return <button key={note.id} data-kanban-note-id={note.id} data-kanban-status={status} aria-hidden={note.hidden || undefined} className={`kanban-card ${note.id === selectedId ? 'selected' : ''} ${draggedNoteId === note.id ? 'dragging' : ''} ${isCardTarget ? `drop-${kanbanDropTarget.position}` : ''}`} draggable onPointerDown={(event) => startTouchNoteDrag(note.id, event)} onDragStart={(event) => startNoteDrag(event, note)} onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); if (!draggedNoteId) return; if (note.id === draggedNoteId) { setKanbanDropTarget({ status }); return } const rect = event.currentTarget.getBoundingClientRect(); const position: 'before' | 'after' = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'; setKanbanDropTarget({ status, noteId: note.id, position }) }} onDragEnd={() => { setDraggedNoteId(null); setKanbanDropTarget(null) }} onClick={() => { assignNoteToEditor(note.id); setMobileNav(false) }}><strong>{highlightMatches(note.title || 'Untitled note', query)}</strong><span className="note-meta"><span className={`note-status ${note.status}`}><i className={note.status} aria-hidden="true" />{formatStatusLabel(note.status)}</span><time>{formatDateTime(note.updatedAt)}</time></span></button> })}{isTargetColumn && !kanbanDropTarget?.noteId && <div className="kanban-drop-slot" aria-hidden="true">drop into {formatStatusLabel(status)}</div>}</div></section> })}</div></div>}
-      </section>
+      </section>,
     )
   }
 
@@ -1955,9 +1988,11 @@ function App() {
     if (leaf.kind === 'sidebar') return renderSidebarPane(leaf.id)
     if (leaf.kind === 'list') return renderListPane(leaf.id)
     const paneNote = leaf.noteId ? notes.find((note) => note.id === leaf.noteId) : undefined
-    return (
+    return renderPaneFrame(
+      leaf.id,
+      'editor',
+      previewPaneIds[leaf.id] ? '[preview]' : '[editor]',
       <EditorPane
-        key={leaf.id}
         paneId={leaf.id}
         note={paneNote}
         images={images}
@@ -1983,11 +2018,12 @@ function App() {
             tableStylesByNoteId: { [noteId]: styles },
           })
         }}
+        onPreviewChange={handleEditorPreviewChange}
         onCreateNote={() => createNote(undefined, leaf.id)}
         onRetrySave={() => { const result = persistNotes(localStorage, STORAGE_KEY, notes); setSaveState(result.ok ? 'saved' : 'error') }}
         onContextMenu={handlePaneContextMenu}
         registerHandle={registerEditorHandle}
-      />
+      />,
     )
   }
 
@@ -2043,7 +2079,7 @@ function App() {
       {changelogOpen ? (
         <div className="workspace workspace-changelog">
           {renderSidebarPane(findFirstLeafByKind(paneTree, 'sidebar')?.id ?? 'pane-sidebar')}
-          <Changelog version={APP_VERSION} />
+          {renderPaneFrame('pane-changelog', 'changelog', '[releases]', <Changelog version={APP_VERSION} />)}
         </div>
       ) : (
         <div className={`workspace workspace-tiled ${activeZoomedLeaf ? 'workspace-zoomed' : ''}`}>

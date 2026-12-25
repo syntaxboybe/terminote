@@ -644,4 +644,26 @@ describe('modal accessibility', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open actions for Empty' }))
     expect((screen.getByRole('menuitem', { name: 'Present folder' }) as HTMLButtonElement).disabled).toBe(true)
   })
+
+  it('displays TUI pane frame labels [folders], [notes], and dynamic [editor]/[preview]', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    render(<App />)
+
+    const labels = [...document.querySelectorAll('.pane-frame-label')].map((el) => el.textContent)
+    expect(labels).toEqual(['[folders]', '[notes]', '[editor]'])
+
+    // Toggle editor into preview mode -> label switches to [preview]
+    fireEvent.click(screen.getByRole('button', { name: 'Open editor actions' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview note' }))
+    const previewLabels = [...document.querySelectorAll('.pane-frame-label')].map((el) => el.textContent)
+    expect(previewLabels).toEqual(['[folders]', '[notes]', '[preview]'])
+
+    // Toggle back to edit mode -> label switches back to [editor]
+    fireEvent.click(screen.getByRole('button', { name: 'Open editor actions' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit note' }))
+    const editLabels = [...document.querySelectorAll('.pane-frame-label')].map((el) => el.textContent)
+    expect(editLabels).toEqual(['[folders]', '[notes]', '[editor]'])
+
+    expect((await axe.run(document.body)).violations).toEqual([])
+  })
 })
