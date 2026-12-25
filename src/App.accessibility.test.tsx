@@ -666,4 +666,42 @@ describe('modal accessibility', () => {
 
     expect((await axe.run(document.body)).violations).toEqual([])
   })
+
+  it('defaults to 0px squared corners globally and lets users customize corner radius dynamically in [palette]', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    const { unmount } = render(<App />)
+
+    expect(document.documentElement.style.getPropertyValue('--radius')).toBe('0px')
+    expect(document.documentElement.style.getPropertyValue('--radius-sm')).toBe('0px')
+    expect(document.documentElement.style.getPropertyValue('--radius-lg')).toBe('0px')
+
+    // Open [palette] menu
+    fireEvent.keyDown(document, { key: 'P', shiftKey: true })
+    const radiusGroup = screen.getByRole('group', { name: 'Corner radius' })
+    expect(radiusGroup).toBeTruthy()
+    expect((await axe.run(document.body)).violations).toEqual([])
+
+    // Select [round 8px] preset -> updates CSS variables live and persists
+    fireEvent.click(screen.getByRole('button', { name: 'Corner radius: round (8px)' }))
+    expect(document.documentElement.style.getPropertyValue('--radius')).toBe('8px')
+    expect(document.documentElement.style.getPropertyValue('--radius-sm')).toBe('4px')
+    expect(document.documentElement.style.getPropertyValue('--radius-lg')).toBe('12px')
+    expect(localStorage.getItem('terminote.radius.v1')).toBe('8')
+
+    // Typing digits in custom input must not trigger theme shortcuts
+    const customInput = screen.getByRole('spinbutton', { name: 'Custom corner radius in pixels' })
+    fireEvent.focus(customInput)
+    fireEvent.keyDown(customInput, { key: '2' })
+    expect(document.querySelector('.theme-menu')).toBeTruthy()
+    fireEvent.change(customInput, { target: { value: '12' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply custom corner radius' }))
+    expect(document.documentElement.style.getPropertyValue('--radius')).toBe('12px')
+    expect(localStorage.getItem('terminote.radius.v1')).toBe('12')
+
+    // Persists across remount
+    unmount()
+    document.documentElement.style.removeProperty('--radius')
+    render(<App />)
+    expect(document.documentElement.style.getPropertyValue('--radius')).toBe('12px')
+  })
 })

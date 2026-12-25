@@ -39,6 +39,7 @@ import { createPwaUpdateMonitor } from './pwaUpdate'
 import type { PwaUpdateMonitor } from './pwaUpdate'
 import { FONT_PRESETS, loadFontPreference, resolveFontStack, sanitizeCustomFontName, saveFontPreference } from './fonts'
 import type { FontPreference } from './fonts'
+import { applyRadius, clampRadius, loadRadius, MAX_RADIUS, MIN_RADIUS, RADIUS_PRESETS, saveRadius } from './radius'
 import { fileToStoredImage, listAllImages, pruneUnusedImages, putImages } from './imageStore'
 import {
   collectReferencedImageIds,
@@ -142,6 +143,8 @@ function App() {
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved')
   const [mobileNav, setMobileNav] = useState(false)
   const [theme, setTheme] = useState<Theme>(loadTheme)
+  const [radiusPx, setRadiusPx] = useState<number>(() => loadRadius())
+  const [customRadiusInput, setCustomRadiusInput] = useState<string>(() => String(loadRadius()))
   const [fontPref, setFontPref] = useState<FontPreference>(() => loadFontPreference())
   const [customFontInput, setCustomFontInput] = useState<string>(() => {
     const initial = loadFontPreference()
@@ -291,6 +294,10 @@ function App() {
     saveFontPreference(fontPref)
     document.documentElement.style.setProperty('--app-font-family', resolveFontStack(fontPref))
   }, [fontPref])
+  useEffect(() => {
+    applyRadius(radiusPx)
+    saveRadius(radiusPx)
+  }, [radiusPx])
   useEffect(() => localStorage.setItem(PANES_KEY, JSON.stringify(paneTree)), [paneTree])
   useEffect(() => localStorage.setItem(HIDDEN_FOLDERS_KEY, JSON.stringify(hiddenFolders)), [hiddenFolders])
   useEffect(() => {
@@ -680,7 +687,15 @@ function App() {
     }
 
     if (themeMenuOpen && !(event.shiftKey && (key === 'o' || key === 'i' || key === 'w'))) {
-      if (key === 'Escape' || key === 'ArrowLeft' || (!event.shiftKey && key === 'h') || (event.shiftKey && key === 'p')) {
+      if (key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setThemeMenuOpen(false)
+        document.querySelector<HTMLElement>('.theme-trigger')?.focus()
+        return
+      }
+      if (event.target instanceof HTMLInputElement) return
+      if (key === 'ArrowLeft' || (!event.shiftKey && key === 'h') || (event.shiftKey && key === 'p')) {
         event.preventDefault()
         event.stopPropagation()
         setThemeMenuOpen(false)
@@ -695,9 +710,10 @@ function App() {
         return
       }
       if (key === 'Enter' || key === ' ') {
+        const active = document.activeElement as HTMLElement | null
+        if (active?.closest('.radius-picker')) return
         event.preventDefault()
         event.stopPropagation()
-        const active = document.activeElement as HTMLElement | null
         activateMenuItem(active && menuItems.includes(active) ? active : menuItems[0])
         return
       }
@@ -2069,7 +2085,7 @@ function App() {
           <button className="text-button pane-focus-button" data-tooltip={`Focus: ${paneFocus} (Shift+F)`} aria-label={`Focus ${paneFocus} pane`} onClick={cyclePaneFocus}>{renderMnemonicLabel('focus')}</button><button className={`text-button vim-mode-button ${vimMode}`} data-tooltip={`Vim mode: ${vimMode} (Shift+M)`} aria-label={`Switch to ${vimMode === 'normal' ? 'insert' : 'normal'} mode`} onClick={() => setVimMode((mode) => mode === 'normal' ? 'insert' : 'normal')}>{renderMnemonicLabel(`mode: ${vimMode}`)}</button>
           <div className="workspace-menu-wrap"><button className={`text-button workspace-menu-trigger ${activeZoomedLeaf ? 'active' : ''}`} data-tooltip={activeZoomedLeaf ? 'Workspace panes · zoomed (Shift+W)' : 'Workspace panes (Shift+W)'} aria-label="Workspace panes" aria-expanded={workspaceMenuOpen} onClick={() => { setThemeMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setWorkspaceMenuOpen((open) => !open) }}>{renderMnemonicLabel(activeZoomedLeaf ? 'workspace*' : 'workspace')}</button>{workspaceMenuOpen && <div className="action-menu workspace-menu" role="menu" aria-label="Workspace panes">{workspaceMenuItems.map((item, index) => <button key={item.key} role="menuitem" className={item.danger ? 'danger' : undefined} aria-label={item.ariaLabel} disabled={item.disabled} onClick={item.onSelect}><span>{item.label}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
           <button className="text-button help-button" data-tooltip="Keyboard shortcuts (Shift+H)" aria-label="Keyboard shortcuts" onClick={() => setKeybindHelp(true)}>{renderMnemonicLabel('help')}</button>
-          <div className={`theme-picker ${themeMenuOpen ? 'open' : ''}`}><button className="theme-trigger" data-tooltip="Choose theme (Shift+P)" aria-label="Choose theme" aria-expanded={themeMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setThemeMenuOpen((value) => !value) }}>{renderMnemonicLabel('palette')}</button>{themeMenuOpen && <div className="theme-menu" role="menu" aria-label="Choose theme">{themes.map((item, index) => <button key={item.value} className={theme === item.value ? 'selected' : ''} role="menuitem" aria-label={item.label} onClick={() => { setTheme(item.value); setThemeMenuOpen(false) }}><span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
+          <div className={`theme-picker ${themeMenuOpen ? 'open' : ''}`}><button className="theme-trigger" data-tooltip="Choose theme & corner radius (Shift+P)" aria-label="Choose theme" aria-expanded={themeMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); if (!themeMenuOpen) setCustomRadiusInput(String(radiusPx)); setThemeMenuOpen((value) => !value) }}>{renderMnemonicLabel('palette')}</button>{themeMenuOpen && <div className="theme-menu"><div className="theme-menu-list" role="menu" aria-label="Choose theme">{themes.map((item, index) => <button key={item.value} className={theme === item.value ? 'selected' : ''} role="menuitem" aria-label={item.label} onClick={() => { setTheme(item.value); setThemeMenuOpen(false) }}><span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div><div className="menu-separator" role="separator" /><div className="radius-picker" role="group" aria-label="Corner radius"><div className="radius-picker-head"><span>CORNER RADIUS</span><span>{radiusPx}px</span></div><div className="radius-presets">{RADIUS_PRESETS.map((preset) => <button key={preset.id} type="button" className={radiusPx === preset.px ? 'selected' : ''} aria-label={`Corner radius: ${preset.label} (${preset.px}px)`} aria-pressed={radiusPx === preset.px} onClick={() => { setRadiusPx(preset.px); setCustomRadiusInput(String(preset.px)) }}>{`[${preset.label} ${preset.px}px]`}</button>)}</div><form className="radius-custom-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const next = clampRadius(customRadiusInput); setRadiusPx(next); setCustomRadiusInput(String(next)) }}><input type="number" min={MIN_RADIUS} max={MAX_RADIUS} step={1} aria-label="Custom corner radius in pixels" placeholder="0-16 px" value={customRadiusInput} onChange={(event) => setCustomRadiusInput(event.target.value)} /><button type="submit" aria-label="Apply custom corner radius" className={!RADIUS_PRESETS.some((preset) => preset.px === radiusPx) ? 'selected' : ''}>[apply]</button></form></div></div>}</div>
           <div className={`font-picker ${fontMenuOpen ? 'open' : ''}`}><button className="font-trigger" data-tooltip="Choose font (Shift+O)" aria-label="Choose font" aria-expanded={fontMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); if (!fontMenuOpen) setCustomFontInput(fontPref.kind === 'custom' ? fontPref.name : ''); setFontMenuOpen(!fontMenuOpen) }}>{renderMnemonicLabel('font', 1)}</button>{fontMenuOpen && <div className="font-menu"><div className="font-menu-list" role="menu" aria-label="Choose font">{FONT_PRESETS.map((item, index) => <button key={item.id} className={fontPref.kind === 'preset' && fontPref.id === item.id ? 'selected' : ''} role="menuitem" aria-label={item.label} style={{ fontFamily: item.stack }} onClick={() => { setFontPref({ kind: 'preset', id: item.id }); setFontMenuOpen(false); document.querySelector<HTMLElement>('.font-trigger')?.focus() }}><span>{`[${item.label.toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div><div className="menu-separator" role="separator" /><form className="font-custom-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const safeName = sanitizeCustomFontName(customFontInput); if (!safeName) return; setFontPref({ kind: 'custom', name: safeName }); setCustomFontInput(safeName); setFontMenuOpen(false); document.querySelector<HTMLElement>('.font-trigger')?.focus() }}><input type="text" aria-label="Custom font family" placeholder="Custom font..." value={customFontInput} onChange={(event) => setCustomFontInput(event.target.value)} /><button type="submit" aria-label="Apply custom font" className={fontPref.kind === 'custom' ? 'selected' : ''}>[apply]</button></form></div>}</div>
           <div className="backup-menu-wrap"><button className="kebab-button backup-menu-trigger" data-tooltip="Import and export (Shift+I)" aria-label="Import and export" aria-expanded={backupMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((open) => !open) }}>{renderMnemonicLabel('io')}</button>{backupMenuOpen && <div className="action-menu backup-menu" role="menu" aria-label="Import and export"><button role="menuitem" aria-label="Export Markdown ZIP" onClick={() => { exportMarkdownZip(); setBackupMenuOpen(false) }}><span>[export markdown zip]</span><kbd>1</kbd></button><label className="backup-import" role="menuitem" aria-label="Import Markdown files" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import markdown files]</span><kbd>2</kbd><input aria-label="Choose Markdown files" type="file" accept=".md,.zip,text/markdown,text/plain,application/zip" multiple onChange={(event) => { importMarkdownFiles(event); setBackupMenuOpen(false) }} /></label><div className="menu-separator" role="separator" /><button role="menuitem" aria-label="Export JSON backup" onClick={() => { exportNotes(); setBackupMenuOpen(false) }}><span>[export json backup]</span><kbd>3</kbd></button><label className="backup-import" role="menuitem" aria-label="Import JSON backup" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import json backup]</span><kbd>4</kbd><input aria-label="Choose JSON backup" type="file" accept="application/json" onChange={(event) => { importNotes(event); setBackupMenuOpen(false) }} /></label></div>}</div>
           <button className="primary-button" data-tooltip="New note (Shift+N)" aria-label="New note" onClick={() => createNote()}>{renderMnemonicLabel('new')}</button>
