@@ -17,6 +17,7 @@ export type EditorPaneHandle = {
   openFind: () => void
   focusStatus: () => void
   setPreview: (value: boolean | ((current: boolean) => boolean)) => void
+  getTableStyles: () => Record<string, TableStyle>
   closeMenus: () => void
 }
 
@@ -38,6 +39,7 @@ type EditorPaneProps = {
   onDeleteNote: (noteId: string) => void
   onToggleNoteHidden: (noteId: string) => void
   onExportMarkdown: (note: Note) => void
+  onPresentNote?: (noteId: string, tableStyles: Record<string, TableStyle>) => void
   onCreateNote: () => void
   onRetrySave: () => void
   onContextMenu: (event: ReactMouseEvent<HTMLElement>, paneId: string) => void
@@ -62,6 +64,7 @@ export default function EditorPane({
   onDeleteNote,
   onToggleNoteHidden,
   onExportMarkdown,
+  onPresentNote,
   onCreateNote,
   onRetrySave,
   onContextMenu,
@@ -86,6 +89,7 @@ export default function EditorPane({
   const bodyInputRef = useRef<HTMLTextAreaElement>(null)
   const bodyHighlightRef = useRef<HTMLDivElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const noteTableStylesRef = useRef<Record<string, TableStyle>>({})
 
   const noteTagsText = note ? note.tags.join(', ') : ''
   const tagsDraft = note && tagsEdit && tagsEdit.noteId === note.id && tagsEdit.base === noteTagsText
@@ -249,6 +253,10 @@ export default function EditorPane({
   }, [contentSearchOpen, contentQuery, note])
 
   useEffect(() => {
+    noteTableStylesRef.current = noteTableStyles
+  }, [noteTableStyles])
+
+  useEffect(() => {
     registerHandle(paneId, {
       focusBody: () => {
         window.setTimeout(() => bodyInputRef.current?.focus(), 0)
@@ -269,6 +277,7 @@ export default function EditorPane({
       setPreview: (value) => {
         setShowPreview(value)
       },
+      getTableStyles: () => noteTableStylesRef.current,
       closeMenus: () => {
         setEditorMenuOpen(false)
       },
@@ -386,6 +395,15 @@ export default function EditorPane({
                 multiple
                 onChange={handleImageInputChange}
               />
+              <button
+                type="button"
+                className="editor-present-button"
+                data-tooltip="Present as slides (Shift+V)"
+                aria-label="Present as slides"
+                onClick={() => onPresentNote?.(note.id, noteTableStyles)}
+              >
+                [present]
+              </button>
               <button
                 className="kebab-button"
                 aria-label="Open editor actions"

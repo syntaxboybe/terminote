@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import axe from 'axe-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { StoredImage } from './noteImages'
 import SlideDeck from './SlideDeck'
 
 afterEach(() => {
@@ -27,7 +28,7 @@ const SAMPLE_BODY = [
   '+----+--------+',
 ].join('\n')
 
-const SAMPLE_IMAGES = {
+const SAMPLE_IMAGES: Record<string, StoredImage> = {
   'img-1': {
     id: 'img-1',
     name: 'diagram.png',

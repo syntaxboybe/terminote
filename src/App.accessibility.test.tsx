@@ -557,4 +557,39 @@ describe('modal accessibility', () => {
     expect(screen.getByRole('menuitem', { name: 'Rename folder' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Delete folder' })).toBeTruthy()
   })
+
+  it('opens SlideDeck presentation mode via [present] button and Shift+V, blocks background shortcuts, and restores focus', async () => {
+    const deckNote = {
+      ...savedNote,
+      title: 'Quarterly Demo',
+      body: '## Highlights\n- Shipped slides\n\n## Next\n- Gather feedback',
+    }
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([deckNote]))
+    render(<App />)
+
+    // Click [present] in editor toolbar
+    const presentBtn = screen.getByRole('button', { name: 'Present as slides' })
+    expect(presentBtn.textContent).toBe('[present]')
+    presentBtn.focus()
+    fireEvent.click(presentBtn)
+
+    expect(screen.getByRole('dialog', { name: 'Presenting: Quarterly Demo' })).toBeTruthy()
+    expect(screen.getByText('01 / 03')).toBeTruthy()
+
+    // Background shortcuts (e.g. Shift+H help modal) must stay blocked while presenting
+    fireEvent.keyDown(document, { key: 'H', shiftKey: true })
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull()
+
+    // Navigate forward and exit with Escape -> restores focus to [present]
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(screen.getByText('02 / 03')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Presenting: Quarterly Demo' })).toBeNull()
+    expect(document.activeElement).toBe(presentBtn)
+
+    // Shift+V also opens presentation mode
+    fireEvent.keyDown(document, { key: 'V', shiftKey: true })
+    expect(screen.getByRole('dialog', { name: 'Presenting: Quarterly Demo' })).toBeTruthy()
+    expect((await axe.run(document.body)).violations).toEqual([])
+  })
 })
