@@ -4,23 +4,13 @@ Notable changes to Terminote are documented here. Versions follow Semantic Versi
 
 ## [0.1.0-beta.5] - 2026-12-25
 
-Fifth public beta release introducing Markdown-to-Slides presentation mode, fenced code blocks, hybrid real-time PWA updates, and the MIT license.
+December 25 public beta release introducing single-note & folder slide presentations, fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source licensing.
 
 ### Added
-- **Slides presentation mode (`[present]` / `Shift+V`):** turn any Markdown note into a fullscreen terminal slide deck with smart fence-aware splitting (`---` dividers when present, or automatic `#`/`##` heading splits with a note-title cover slide), overview grid (`o`), browser fullscreen (`f`), keyboard & touch-swipe navigation (`←`/`→`/`↑`/`↓`/`Space`/`h`/`j`/`k`/`l`/`Home`/`End`/`Esc`), progress bar, and full theme, font, local image, and read-only dynamic table support.
-- **Safe fenced code blocks:** renders ` ``` ` and `~~~` code blocks inside escaped `<pre class="md-code-block"><code>` elements across both Markdown Preview and Slides.
+- **Slides presentation mode (`[present]` / `Shift+V`):** turn any single note or all visible notes in a folder (`[present]` in note list header / `[present folder]` in folder `[menu]`) into a fullscreen terminal slide deck with smart fence-aware splitting (`---` dividers or `#`/`##` headings with cover slide), continuous cross-note navigation, overview grid (`o`), browser fullscreen (`f`), keyboard & touch-swipe controls (`←`/`→`/`↑`/`↓`/`Space`/`h`/`j`/`k`/`l`/`Home`/`End`/`Esc`), progress bar, and full theme, font, local image, and read-only dynamic table support.
+- **Safe fenced code blocks:** renders ` ``` ` and `~~~` code blocks inside HTML-escaped `<pre class="md-code-block"><code>` elements across both Markdown Preview and Slides.
 - **Hybrid real-time PWA auto-updates:** polls for new deployments every 60s, on tab refocus, and on reconnect; activates and reloads silently once autosaved and idle/refocused, or shows a non-disruptive `[update]` topbar button while actively editing, in a modal, or presenting.
-- **MIT License:** added root `LICENSE` (`Copyright (c) 2026 syntaxboybe`), `"license": "MIT"` in `package.json`/`package-lock.json`, and license badge/section in `README.md`.
-
-### Fixed
-- **Fresh deployments on reload:** switched PWA service worker navigation to network-first (`cache: 'no-cache'`) with offline cache fallback and `updateViaCache: 'none'` so new GitHub Pages deploys load without getting stuck on stale cached HTML.
-
-## [0.1.0-beta.4] - 2026-12-25
-
-Fourth public beta release focused on a clean empty-by-default folder workspace, open-source repository integration, and viewport-safe tooltips.
-
-### Added
-- **Open-source GitHub integration & contributor guide:** added `[github] contribute` in the sidebar footer, repository link in the Changelog header, `repository`/`homepage`/`bugs` metadata in `package.json`, revamped `README.md` with the app logo and workflow badges, and added `CONTRIBUTING.md`.
+- **Open-source GitHub integration, contributor guide & MIT License:** added root `LICENSE` (`Copyright (c) 2026 syntaxboybe`), `"license": "MIT"` and repository metadata in `package.json`, `[github] contribute` in the sidebar footer, repository link in the Changelog header, revamped `README.md` with app logo and badges, and `CONTRIBUTING.md`.
 - **Fresh workspace folder shortcut:** added a centered `[add new folder]` button in the empty `FOLDERS` sidebar area to open the Create folder modal directly.
 
 ### Changed
@@ -28,23 +18,12 @@ Fourth public beta release focused on a clean empty-by-default folder workspace,
 - **Cleaner empty editor heading:** removed the `$` prefix from the empty editor `Nothing open` heading.
 
 ### Fixed
+- **Fresh deployments on reload:** switched PWA service worker navigation to network-first (`cache: 'no-cache'`) with offline cache fallback and `updateViaCache: 'none'` so new GitHub Pages deploys load without getting stuck on stale cached HTML.
 - **Viewport-clamped tooltips:** replaced clipped CSS pseudo-element tooltips with a fixed viewport-clamped `FloatingTooltip` layer (with automatic above/below flipping) so pane and window edges never crop tooltip labels.
 
 ## [0.1.0-beta.3] - 2026-12-24
 
-Third public beta release focused on cleaner note cards and folder tree reliability.
-
-### Changed
-- Simplified note list cards and Kanban board cards to display only the note title, status dot/label (`Active`, `In-progress`, `Done`, `Archived`), and formatted date & time (`Dec 24 · 09:57 AM`), removing body preview snippets and `#tags` from cards and preventing hover actions from overlapping timestamps.
-
-### Fixed
-- **Folder tree connectors:** fixed uneven vertical gaps and dash/thickness mismatches across rows and browser zoom levels by removing accidental bottom padding from `.folder-row`, setting exact `36px` (`6 × 6px` dash period) row height, and unifying parent stems and child branches into matching `18 × 36` SVG strokes (`stroke-dasharray: 4 2`, `stroke-linecap: butt`).
-- **Sub-folder placement & tree integrity:** normalized folder hierarchy across create, rename, drag-reorder, load, cross-tab sync, and Markdown/JSON imports so sub-folders always stay grouped directly beneath their parent and already-detached saved folders self-heal on load.
-- **Multi-segment folder paths & hidden parents:** creating nested names with `/` (e.g. `2026/Q4`) now auto-creates and expands missing intermediate ancestor folders, and hiding a parent folder hides all of its descendants cleanly.
-
-## [0.1.0-beta.2] - 2026-12-24
-
-Second public beta release featuring recursive split panes, customizable monospace fonts, local-first note images, and adaptive dynamic tables.
+December 24 public beta release featuring recursive split panes, customizable fonts with JetBrainsMono Nerd Font default, local-first note images, adaptive dynamic tables, cleaner note cards, and rock-solid folder tree rendering.
 
 ### Added
 - **Split panes workspace:** recursive binary split-pane tiling for Folders, Note list, and multiple independent Note editors, controlled via the `[workspace]` (`Shift+W`) menu, right-click pane context menu, draggable/keyboard-resizable dividers, and Normal-mode shortcuts (`|`/`\`, `-`, `z`, `q`, `[`/`]`, `=`).
@@ -60,6 +39,12 @@ Second public beta release featuring recursive split panes, customizable monospa
 - Default monospace font stack updated from `IBM Plex Mono` to `JetBrainsMono Nerd Font` (`JetBrainsMono NF` / `JetBrains Mono` fallbacks).
 - Replaced legacy workspace layout modes (`horizontal` / `vertical` / `scroll`) with recursive split panes.
 - Updated topbar `[io]` Markdown importer to accept both `.md` and `.zip` archives and updated Keyboard Shortcuts help modal to include `O` (`Shift+O`).
+- Simplified note list cards and Kanban board cards to display only the note title, status dot/label (`Active`, `In-progress`, `Done`, `Archived`), and formatted date & time (`Dec 24 · 09:57 AM`), removing body preview snippets and `#tags` from cards and preventing hover actions from overlapping timestamps.
+
+### Fixed
+- **Folder tree connectors:** fixed uneven vertical gaps and dash/thickness mismatches across rows and browser zoom levels by removing accidental bottom padding from `.folder-row`, setting exact `36px` (`6 × 6px` dash period) row height, and unifying parent stems and child branches into matching `18 × 36` SVG strokes (`stroke-dasharray: 4 2`, `stroke-linecap: butt`).
+- **Sub-folder placement & tree integrity:** normalized folder hierarchy across create, rename, drag-reorder, load, cross-tab sync, and Markdown/JSON imports so sub-folders always stay grouped directly beneath their parent and already-detached saved folders self-heal on load.
+- **Multi-segment folder paths & hidden parents:** creating nested names with `/` (e.g. `2026/Q4`) now auto-creates and expands missing intermediate ancestor folders, and hiding a parent folder hides all of its descendants cleanly.
 
 ### Notes
 - Notes remain stored in the current browser's `localStorage` and attached images in local `IndexedDB`; this beta does not provide cloud synchronization.

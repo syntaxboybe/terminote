@@ -62,7 +62,7 @@ describe('modal accessibility', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Open changelog' }))
     expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.5' })).toBeTruthy()
-    expect(screen.getByText('Fifth public beta of Terminote: Markdown-to-Slides presentation mode, fenced code blocks, hybrid real-time PWA updates, and MIT license.')).toBeTruthy()
+    expect(screen.getByText('December 25 beta of Terminote: single-note & folder slide presentations, fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source release.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Back to notes' }))
     expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
   })
