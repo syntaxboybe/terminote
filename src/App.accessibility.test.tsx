@@ -603,9 +603,20 @@ describe('modal accessibility', () => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify(folderNotes))
     render(<App />)
 
-    // Select Talks folder and click list header [present]
+    // Select Talks folder and verify [present] mnemonic + Shift+E shortcut
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-folder-name="Talks"]')!)
-    fireEvent.click(screen.getByRole('button', { name: 'Present folder notes' }))
+    const presentFolderBtn = screen.getByRole('button', { name: 'Present folder notes' })
+    expect(presentFolderBtn.querySelector('.mnemonic-key')?.textContent).toBe('e')
+    expect(presentFolderBtn.getAttribute('data-tooltip')).toContain('Shift+E')
+
+    fireEvent.keyDown(document, { key: 'E', shiftKey: true })
+    expect(screen.getByRole('dialog', { name: 'Presenting: Talks' })).toBeTruthy()
+    expect(screen.getByText('01 / 04')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Presenting: Talks' })).toBeNull()
+
+    // Click list header [present]
+    fireEvent.click(presentFolderBtn)
 
     expect(screen.getByRole('dialog', { name: 'Presenting: Talks' })).toBeTruthy()
     expect(screen.getByText('01 / 04')).toBeTruthy()
