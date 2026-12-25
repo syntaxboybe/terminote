@@ -19,6 +19,9 @@
     <a href="CONTRIBUTING.md">
       <img src="https://img.shields.io/badge/PRs-welcome-9be28f.svg" alt="PRs Welcome" />
     </a>
+    <a href="LICENSE">
+      <img src="https://img.shields.io/badge/license-MIT-5b9b5d.svg" alt="MIT License" />
+    </a>
   </p>
 
   <p>
@@ -167,3 +170,7 @@ Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** for setup instructions, UI/ar
 
 - Report a bug or request a feature: [GitHub Issues](https://github.com/syntaxboybe/terminote/issues)
 - Browse release history: [CHANGELOG.md](CHANGELOG.md)
+
+## License
+
+Terminote is open-source software licensed under the [MIT License](LICENSE).
