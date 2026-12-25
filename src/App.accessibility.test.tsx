@@ -61,8 +61,8 @@ describe('modal accessibility', () => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Open changelog' }))
-    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.3' })).toBeTruthy()
-    expect(screen.getByText('Third public beta of Terminote: cleaner note & board cards, crisp zoom-safe folder tree connectors, and rock-solid sub-folder hierarchy.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.4' })).toBeTruthy()
+    expect(screen.getByText('Fourth public beta of Terminote: clean empty-by-default folder workspace, open-source repository integration, and viewport-safe tooltips.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Back to notes' }))
     expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
   })
@@ -355,7 +355,7 @@ describe('modal accessibility', () => {
 
     // Shift+R opens release notes changelog and toggles back to notes
     fireEvent.keyDown(document, { key: 'R', shiftKey: true })
-    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.3' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.4' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Back to notes' }).querySelector('.mnemonic-key')?.textContent).toBe('r')
     fireEvent.keyDown(document, { key: 'R', shiftKey: true })
     expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()

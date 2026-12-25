@@ -2,6 +2,21 @@
 
 Notable changes to Terminote are documented here. Versions follow Semantic Versioning prerelease conventions.
 
+## [0.1.0-beta.4] - 2026-12-25
+
+Fourth public beta release focused on a clean empty-by-default folder workspace, open-source repository integration, and viewport-safe tooltips.
+
+### Added
+- **Open-source GitHub integration & contributor guide:** added `[github] contribute` in the sidebar footer, repository link in the Changelog header, `repository`/`homepage`/`bugs` metadata in `package.json`, revamped `README.md` with the app logo and workflow badges, and added `CONTRIBUTING.md`.
+- **Fresh workspace folder shortcut:** added a centered `[add new folder]` button in the empty `FOLDERS` sidebar area to open the Create folder modal directly.
+
+### Changed
+- **Empty default folders & unfiled notes:** removed preset default folders (`Inbox`, `Projects`, `Archive`) so new users start with an empty folder list; notes created without folders stay unfiled under `[all notes]`, and any user-created folder can be renamed or deleted.
+- **Cleaner empty editor heading:** removed the `$` prefix from the empty editor `Nothing open` heading.
+
+### Fixed
+- **Viewport-clamped tooltips:** replaced clipped CSS pseudo-element tooltips with a fixed viewport-clamped `FloatingTooltip` layer (with automatic above/below flipping) so pane and window edges never crop tooltip labels.
+
 ## [0.1.0-beta.3] - 2026-12-24
 
 Third public beta release focused on cleaner note cards and folder tree reliability.

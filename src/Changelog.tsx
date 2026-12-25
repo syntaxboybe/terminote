@@ -19,7 +19,20 @@ export default function Changelog({ version }: ChangelogProps) {
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">
-          <h2>v{version} <span>Beta 3</span></h2>
+          <h2>v{version} <span>Beta 4</span></h2>
+          <time dateTime="2026-12-25">December 25, 2026</time>
+        </div>
+        <p>Fourth public beta of Terminote: clean empty-by-default folder workspace, open-source repository integration, and viewport-safe tooltips.</p>
+        <ul>
+          <li>Started fresh workspaces with an empty folder list instead of preset default folders, allowing unfiled notes under [all notes] and unrestricted renaming or deletion of any folder.</li>
+          <li>Added a centered [add new folder] shortcut in the empty FOLDERS sidebar area for quick folder creation on fresh workspaces.</li>
+          <li>Added open-source GitHub links in the sidebar footer and Changelog header, revamped README.md with logo and badges, and published CONTRIBUTING.md.</li>
+          <li>Replaced pane-clipped tooltips with a fixed viewport-clamped floating tooltip layer that flips cleanly near screen edges, and removed the $ prefix from the empty editor heading.</li>
+        </ul>
+      </article>
+      <article className="changelog-release">
+        <div className="changelog-release-heading">
+          <h2>v0.1.0-beta.3 <span>Beta 3</span></h2>
           <time dateTime="2026-12-24">December 24, 2026</time>
         </div>
         <p>Third public beta of Terminote: cleaner note &amp; board cards, crisp zoom-safe folder tree connectors, and rock-solid sub-folder hierarchy.</p>

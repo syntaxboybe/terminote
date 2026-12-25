@@ -38,7 +38,7 @@
 
 ---
 
-**Current beta:** `0.1.0-beta.3` · [Live App](https://syntaxboybe.github.io/terminote/) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+**Current beta:** `0.1.0-beta.4` · [Live App](https://syntaxboybe.github.io/terminote/) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 Terminote runs completely in your browser with zero accounts, zero servers, and zero tracking. Notes live in `localStorage`, attached images live in `IndexedDB`, and the app shell installs as an offline-ready PWA.
 
