@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 
-type CaretState = {
+type RectBox = {
   x: number
   y: number
   width: number
   height: number
+}
+
+type CaretState = {
+  block: RectBox
+  prompt: RectBox | null
   tick: number
 }
 
@@ -47,6 +52,12 @@ function isSupportedEditable(el: Element | null): el is EditableElement {
   return false
 }
 
+function getPromptPlacement(el: EditableElement): 'gutter' | 'inside' | null {
+  if (el.classList.contains('body-input') || el.classList.contains('title-input')) return 'gutter'
+  if (el.classList.contains('rename-input')) return 'inside'
+  return null
+}
+
 function measureCaret(
   el: EditableElement,
   index: number,
@@ -64,6 +75,9 @@ function measureCaret(
   const borderRight = parseFloat(computed.borderRightWidth) || 0
   const borderTop = parseFloat(computed.borderTopWidth) || 0
   const borderBottom = parseFloat(computed.borderBottomWidth) || 0
+  const paddingLeft = parseFloat(computed.paddingLeft) || 0
+  const paddingTop = parseFloat(computed.paddingTop) || 0
+  const paddingBottom = parseFloat(computed.paddingBottom) || 0
   const scrollbarWidth = isTextarea ? Math.max(0, el.offsetWidth - el.clientWidth - borderLeft - borderRight) : 0
 
   mirror.style.position = 'fixed'
@@ -94,13 +108,14 @@ function measureCaret(
   const fontSize = parseFloat(computed.fontSize) || 13
   const parsedLineHeight = parseFloat(computed.lineHeight)
   const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : fontSize * 1.4
-  const height = Math.max(10, Math.round(fontSize * 1.05))
-  const width = Math.max(7, Math.round(height * 0.68))
+  const blockHeight = Math.max(12, Math.round(fontSize * 1.15))
+  const blockWidth = Math.max(7, Math.round(fontSize * 0.6))
+  const contentHeight = Math.max(0, rect.height - borderTop - borderBottom - paddingTop - paddingBottom)
 
   const x = rect.left + marker.offsetLeft - el.scrollLeft
   const y = isTextarea
-    ? rect.top + marker.offsetTop - el.scrollTop + Math.max(0, (lineHeight - height) / 2)
-    : rect.top + Math.max(0, (rect.height - height) / 2)
+    ? rect.top + marker.offsetTop - el.scrollTop + Math.max(0, (lineHeight - blockHeight) / 2)
+    : rect.top + borderTop + paddingTop + Math.max(0, (contentHeight - blockHeight) / 2)
 
   // Clip out-of-view scrolled carets in real browsers (skip when layout rect is 0x0 in jsdom)
   if (rect.width > 0 && rect.height > 0) {
@@ -108,12 +123,28 @@ function measureCaret(
     const maxX = rect.right - borderRight - scrollbarWidth + 2
     const minY = rect.top + borderTop - 2
     const maxY = rect.bottom - borderBottom + 2
-    if (x < minX || x > maxX || y + height < minY || y > maxY) {
+    if (x < minX || x > maxX || y + blockHeight < minY || y > maxY) {
       return null
     }
   }
 
-  return { x, y, width, height }
+  const promptPlacement = getPromptPlacement(el)
+  let prompt: RectBox | null = null
+  if (promptPlacement) {
+    const promptHeight = Math.max(10, Math.round(fontSize * 0.9))
+    const promptWidth = Math.max(7, Math.round(promptHeight * 0.68))
+    const promptX =
+      promptPlacement === 'inside'
+        ? rect.left + borderLeft + 9
+        : rect.left + borderLeft + paddingLeft - promptWidth - 7
+    const promptY = y + Math.round((blockHeight - promptHeight) / 2)
+    prompt = { x: promptX, y: promptY, width: promptWidth, height: promptHeight }
+  }
+
+  return {
+    block: { x, y, width: blockWidth, height: blockHeight },
+    prompt,
+  }
 }
 
 export default function CustomCaret() {
@@ -214,20 +245,34 @@ export default function CustomCaret() {
   if (!caret) return null
 
   return (
-    <span
-      key={caret.tick}
-      className="custom-caret"
-      aria-hidden="true"
-      style={{
-        left: `${caret.x}px`,
-        top: `${caret.y}px`,
-        width: `${caret.width}px`,
-        height: `${caret.height}px`,
-      }}
-    >
-      <svg viewBox="0 0 8 12" width="100%" height="100%" aria-hidden="true">
-        <path d="M 1.4 1.4 L 3.4 1.4 L 7 6 L 3.4 10.6 L 1.4 10.6 L 4.9 6 Z" fill="currentColor" />
-      </svg>
-    </span>
+    <>
+      {caret.prompt && (
+        <span
+          className="custom-caret-prompt"
+          aria-hidden="true"
+          style={{
+            left: `${caret.prompt.x}px`,
+            top: `${caret.prompt.y}px`,
+            width: `${caret.prompt.width}px`,
+            height: `${caret.prompt.height}px`,
+          }}
+        >
+          <svg viewBox="0 0 8 12" width="100%" height="100%" aria-hidden="true">
+            <path d="M 1.4 1.4 L 3.4 1.4 L 7 6 L 3.4 10.6 L 1.4 10.6 L 4.9 6 Z" fill="currentColor" />
+          </svg>
+        </span>
+      )}
+      <span
+        key={caret.tick}
+        className="custom-caret-block"
+        aria-hidden="true"
+        style={{
+          left: `${caret.block.x}px`,
+          top: `${caret.block.y}px`,
+          width: `${caret.block.width}px`,
+          height: `${caret.block.height}px`,
+        }}
+      />
+    </>
   )
 }
