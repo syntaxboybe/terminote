@@ -695,6 +695,19 @@ function App() {
         return
       }
       if (event.target instanceof HTMLInputElement) return
+      const themeItems = [...document.querySelectorAll<HTMLElement>('.theme-menu [role="menuitem"]')]
+      const radiusButtons = [...document.querySelectorAll<HTMLElement>('.theme-menu .radius-presets button')]
+      const navItems = [...themeItems, ...radiusButtons]
+      const activeEl = document.activeElement as HTMLElement | null
+      const radiusIndex = activeEl ? radiusButtons.indexOf(activeEl) : -1
+
+      if (radiusIndex >= 0 && (key === 'ArrowRight' || (!event.shiftKey && key === 'l') || key === 'ArrowLeft' || (!event.shiftKey && key === 'h'))) {
+        event.preventDefault()
+        event.stopPropagation()
+        const delta = key === 'ArrowRight' || key === 'l' ? 1 : -1
+        radiusButtons[(radiusIndex + delta + radiusButtons.length) % radiusButtons.length]?.focus()
+        return
+      }
       if (key === 'ArrowLeft' || (!event.shiftKey && key === 'h') || (event.shiftKey && key === 'p')) {
         event.preventDefault()
         event.stopPropagation()
@@ -702,19 +715,17 @@ function App() {
         document.querySelector<HTMLElement>('.theme-trigger')?.focus()
         return
       }
-      const menuItems = [...document.querySelectorAll<HTMLElement>('.theme-menu [role="menuitem"]')]
       if (key === 'ArrowDown' || key === 'j' || key === 'ArrowUp' || key === 'k' || key === 'Home' || key === 'End') {
         event.preventDefault()
         event.stopPropagation()
-        stepMenuFocus(menuItems)
+        stepMenuFocus(navItems)
         return
       }
       if (key === 'Enter' || key === ' ') {
-        const active = document.activeElement as HTMLElement | null
-        if (active?.closest('.radius-picker')) return
+        if (activeEl?.closest('.radius-custom-form')) return
         event.preventDefault()
         event.stopPropagation()
-        activateMenuItem(active && menuItems.includes(active) ? active : menuItems[0])
+        activateMenuItem(activeEl && navItems.includes(activeEl) ? activeEl : navItems[0])
         return
       }
       if (!event.shiftKey && /^[1-9]$/.test(key)) {

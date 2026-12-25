@@ -681,6 +681,25 @@ describe('modal accessibility', () => {
     expect(radiusGroup).toBeTruthy()
     expect((await axe.run(document.body)).violations).toEqual([])
 
+    // Arrow keys navigate from theme items into corner radius presets, Left/Right step presets, Enter applies
+    for (let step = 0; step < 5; step += 1) {
+      fireEvent.keyDown(document, { key: 'ArrowDown' })
+    }
+    const squareBtn = screen.getByRole('button', { name: 'Corner radius: square (0px)' })
+    const subtleBtn = screen.getByRole('button', { name: 'Corner radius: subtle (2px)' })
+    const softBtn = screen.getByRole('button', { name: 'Corner radius: soft (4px)' })
+    expect(document.activeElement).toBe(squareBtn)
+
+    fireEvent.keyDown(document, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(subtleBtn)
+    fireEvent.keyDown(document, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(softBtn)
+    fireEvent.keyDown(document, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(subtleBtn)
+    fireEvent.keyDown(document, { key: 'Enter' })
+    expect(document.documentElement.style.getPropertyValue('--radius')).toBe('2px')
+    expect(localStorage.getItem('terminote.radius.v1')).toBe('2')
+
     // Select [round 8px] preset -> updates CSS variables live and persists
     fireEvent.click(screen.getByRole('button', { name: 'Corner radius: round (8px)' }))
     expect(document.documentElement.style.getPropertyValue('--radius')).toBe('8px')
