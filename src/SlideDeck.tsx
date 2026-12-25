@@ -1,0 +1,341 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { renderMarkdown } from './markdown'
+import type { TableStyle } from './markdownTables'
+import type { StoredImage } from './noteImages'
+import { parseNoteToSlides } from './slides'
+
+export type SlideDeckProps = {
+  noteTitle: string
+  noteBody: string
+  noteTags: string[]
+  noteStatusLabel: string
+  images: Record<string, StoredImage>
+  tableStyles: Record<string, TableStyle>
+  onClose: () => void
+}
+
+function formatSlideNumber(num: number): string {
+  return String(num).padStart(2, '0')
+}
+
+export default function SlideDeck({
+  noteTitle,
+  noteBody,
+  noteTags,
+  noteStatusLabel,
+  images,
+  tableStyles,
+  onClose,
+}: SlideDeckProps) {
+  const displayTitle = noteTitle.trim() || 'Untitled note'
+  const slides = useMemo(
+    () => parseNoteToSlides(noteTitle, noteBody, { tags: noteTags, status: noteStatusLabel }),
+    [noteTitle, noteBody, noteTags, noteStatusLabel],
+  )
+
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [gridOpen, setGridOpen] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(typeof document !== 'undefined' && document.fullscreenElement))
+
+  const deckRef = useRef<HTMLElement>(null)
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null)
+
+  const safeIndex = Math.max(0, Math.min(slides.length - 1, activeIndex))
+  const currentSlide = slides[safeIndex]
+  const progressPercent = ((safeIndex + 1) / Math.max(1, slides.length)) * 100
+
+  const goToSlide = useCallback((target: number) => {
+    setActiveIndex(Math.max(0, Math.min(slides.length - 1, target)))
+  }, [slides.length])
+
+  const exitDeck = useCallback(() => {
+    if (typeof document !== 'undefined' && document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+      document.exitFullscreen().catch(() => { /* Ignore fullscreen exit error. */ })
+    }
+    onClose()
+  }, [onClose])
+
+  const toggleFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return
+    if (document.fullscreenElement) {
+      if (typeof document.exitFullscreen === 'function') {
+        document.exitFullscreen().catch(() => { /* Ignore fullscreen exit error. */ })
+      }
+      return
+    }
+    const target = deckRef.current
+    if (target && typeof target.requestFullscreen === 'function') {
+      target.requestFullscreen().catch(() => { /* Fullscreen unsupported or rejected. */ })
+    }
+  }, [])
+
+  useEffect(() => {
+    const previousFocus = document.activeElement as HTMLElement | null
+    const topbar = document.querySelector<HTMLElement>('.topbar')
+    const workspace = document.querySelector<HTMLElement>('.workspace')
+    const oldTopbarInert = topbar?.inert ?? false
+    const oldWorkspaceInert = workspace?.inert ?? false
+    if (topbar) topbar.inert = true
+    if (workspace) workspace.inert = true
+    deckRef.current?.focus()
+
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement))
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange)
+      if (topbar) topbar.inert = oldTopbarInert
+      if (workspace) workspace.inert = oldWorkspaceInert
+      if (previousFocus?.isConnected) previousFocus.focus()
+    }
+  }, [])
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+
+      const key = event.key
+      const lower = key.length === 1 ? key.toLowerCase() : key
+
+      if (key === 'Tab') {
+        const deck = deckRef.current
+        if (!deck) return
+        const focusable = [
+          ...deck.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+        ].filter((el) => el !== deck && !el.closest('[hidden]') && getComputedStyle(el).visibility !== 'hidden')
+        if (!focusable.length) {
+          event.preventDefault()
+          deck.focus()
+          return
+        }
+        const active = document.activeElement
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && (active === first || active === deck || !deck.contains(active))) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && (active === last || !deck.contains(active))) {
+          event.preventDefault()
+          first.focus()
+        }
+        return
+      }
+
+      if (key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        if (gridOpen) {
+          setGridOpen(false)
+          deckRef.current?.focus()
+        } else {
+          exitDeck()
+        }
+        return
+      }
+
+      if (lower === 'o') {
+        event.preventDefault()
+        event.stopPropagation()
+        setGridOpen((open) => !open)
+        return
+      }
+
+      if (lower === 'f') {
+        event.preventDefault()
+        event.stopPropagation()
+        toggleFullscreen()
+        return
+      }
+
+      if (gridOpen) return
+
+      if (key === ' ' && document.activeElement instanceof HTMLButtonElement) {
+        return
+      }
+
+      if (key === 'ArrowRight' || key === 'ArrowDown' || key === 'PageDown' || key === ' ' || lower === 'j' || lower === 'l') {
+        event.preventDefault()
+        event.stopPropagation()
+        goToSlide(safeIndex + 1)
+        return
+      }
+
+      if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'PageUp' || key === 'Backspace' || lower === 'k' || lower === 'h') {
+        event.preventDefault()
+        event.stopPropagation()
+        goToSlide(safeIndex - 1)
+        return
+      }
+
+      if (key === 'Home') {
+        event.preventDefault()
+        event.stopPropagation()
+        goToSlide(0)
+        return
+      }
+
+      if (key === 'End') {
+        event.preventDefault()
+        event.stopPropagation()
+        goToSlide(slides.length - 1)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [exitDeck, goToSlide, gridOpen, safeIndex, slides.length, toggleFullscreen])
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType === 'mouse' || gridOpen) return
+    swipeStartRef.current = { x: event.clientX, y: event.clientY }
+  }
+
+  function handlePointerUp(event: ReactPointerEvent<HTMLElement>) {
+    const start = swipeStartRef.current
+    swipeStartRef.current = null
+    if (!start || gridOpen) return
+    const dx = event.clientX - start.x
+    const dy = event.clientY - start.y
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      goToSlide(dx < 0 ? safeIndex + 1 : safeIndex - 1)
+    }
+  }
+
+  const coverHasH1 = currentSlide.kind === 'cover' && currentSlide.markdown.startsWith('# ')
+  const slideMetaTags = currentSlide.meta?.tags ?? []
+  const slideMetaStatus = currentSlide.meta?.status
+
+  return (
+    <section
+      ref={deckRef}
+      className="slide-deck"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Presenting: ${displayTitle}`}
+      tabIndex={-1}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+    >
+      <div className="slide-deck-viewport">
+        {gridOpen ? (
+          <div className="slide-overview" role="region" aria-label="Slide overview">
+            <div className="slide-overview-head">
+              <h2>Slide overview</h2>
+              <span>{slides.length} slide{slides.length === 1 ? '' : 's'}</span>
+            </div>
+            <div className="slide-overview-grid">
+              {slides.map((slide) => (
+                <button
+                  key={slide.index}
+                  type="button"
+                  className={`slide-overview-card ${slide.index === safeIndex ? 'active' : ''}`}
+                  aria-label={`Slide ${slide.index + 1}: ${slide.title}`}
+                  aria-current={slide.index === safeIndex ? 'true' : undefined}
+                  onClick={() => {
+                    goToSlide(slide.index)
+                    setGridOpen(false)
+                    deckRef.current?.focus()
+                  }}
+                >
+                  <span className="slide-overview-meta">
+                    <span>{formatSlideNumber(slide.index + 1)}</span>
+                    <span>{slide.kind}</span>
+                  </span>
+                  <strong>{slide.title}</strong>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <article className={`slide-canvas slide-kind-${currentSlide.kind}`}>
+            {currentSlide.kind === 'cover' ? (
+              <div className="slide-cover">
+                {!coverHasH1 && <h1 className="slide-cover-title">{currentSlide.title}</h1>}
+                {currentSlide.markdown && (
+                  <div className="slide-markdown markdown-preview">
+                    {renderMarkdown(currentSlide.markdown, { images, tableStyles })}
+                  </div>
+                )}
+                {(slideMetaStatus || slideMetaTags.length > 0) && (
+                  <div className="slide-cover-meta">
+                    {slideMetaStatus && <span className="slide-cover-status">{slideMetaStatus}</span>}
+                    {slideMetaTags.length > 0 && (
+                      <span className="slide-cover-tags">{slideMetaTags.map((tag) => `#${tag}`).join(' ')}</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="slide-markdown markdown-preview">
+                {renderMarkdown(currentSlide.markdown, { images, tableStyles })}
+              </div>
+            )}
+          </article>
+        )}
+      </div>
+
+      <footer className="slide-hud">
+        <div className="slide-hud-info">
+          <span className="slide-hud-title">{displayTitle}</span>
+          <span className="slide-hud-counter" aria-live="polite">
+            {`${formatSlideNumber(safeIndex + 1)} / ${formatSlideNumber(slides.length)}`}
+          </span>
+        </div>
+        <div className="slide-hud-controls">
+          <button
+            type="button"
+            data-tooltip="Previous slide (← / k)"
+            aria-label="Previous slide"
+            disabled={safeIndex === 0}
+            onClick={() => goToSlide(safeIndex - 1)}
+          >
+            [prev]
+          </button>
+          <button
+            type="button"
+            data-tooltip="Next slide (→ / Space / j)"
+            aria-label="Next slide"
+            disabled={safeIndex >= slides.length - 1}
+            onClick={() => goToSlide(safeIndex + 1)}
+          >
+            [next]
+          </button>
+          <button
+            type="button"
+            className={gridOpen ? 'active' : undefined}
+            data-tooltip="Slide overview (o)"
+            aria-label="Toggle slide overview"
+            aria-pressed={gridOpen}
+            onClick={() => setGridOpen((open) => !open)}
+          >
+            [grid]
+          </button>
+          <button
+            type="button"
+            className={isFullscreen ? 'active' : undefined}
+            data-tooltip="Toggle fullscreen (f)"
+            aria-label="Toggle fullscreen"
+            aria-pressed={isFullscreen}
+            onClick={toggleFullscreen}
+          >
+            [fullscreen]
+          </button>
+          <button
+            type="button"
+            data-tooltip="Exit presentation (Esc)"
+            aria-label="Exit presentation"
+            onClick={exitDeck}
+          >
+            [exit]
+          </button>
+        </div>
+      </footer>
+      <div className="slide-progress" aria-hidden="true">
+        <div className="slide-progress-fill" style={{ width: `${progressPercent}%` }} />
+      </div>
+    </section>
+  )
+}
