@@ -22,9 +22,11 @@ export default function Changelog({ version }: ChangelogProps) {
           <h2>v{version} <span>Beta 5</span></h2>
           <time dateTime="2026-12-25">December 25, 2026</time>
         </div>
-        <p>December 25 beta of Terminote: single-note &amp; folder slide presentations, fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source release.</p>
+        <p>December 25 beta of Terminote: single-note &amp; folder slide presentations, TUI pane frames, dynamic corner radius (default squared), fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source release.</p>
         <ul>
-          <li>Added Markdown-to-Slides presentation mode for both single notes ([present] / Shift+V) and entire folders ([present] in note list header / [present folder] in folder [menu]), with smart --- or #/## splitting, continuous cross-note flow, overview grid (o), browser fullscreen (f), and keyboard/swipe navigation.</li>
+          <li>Added Markdown-to-Slides presentation mode for both single notes ([present] / Shift+V) and entire folders ([present] / Shift+E in note list header, [present folder] in folder [menu]), with smart --- or #/## splitting, continuous cross-note flow, overview grid (o), browser fullscreen (f), and keyboard/swipe navigation.</li>
+          <li>Added TUI pane border frames with embedded top-border labels ([folders], [notes], live [editor]/[preview], [releases]) and uniform 10px spacing across all 5 themes.</li>
+          <li>Added dynamic global corner radius customization inside [palette] (default 0px squared, presets [square 0px]/[subtle 2px]/[soft 4px]/[round 8px], custom 0–16px input, arrow-key navigation, localStorage persistence, and crisp radius-aware focus outlines).</li>
           <li>Added safe HTML-escaped fenced code block rendering (``` and ~~~) across both Markdown Preview and Slides.</li>
           <li>Switched PWA service worker navigation to network-first with offline fallback and added hybrid real-time auto-updates (silent reload when idle/refocused after autosave, or [update] button while busy).</li>
           <li>Started fresh workspaces with an empty folder list + centered [add new folder] shortcut, supporting unfiled notes under [all notes] and unrestricted renaming or deletion of any folder.</li>

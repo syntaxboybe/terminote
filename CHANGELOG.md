@@ -4,10 +4,12 @@ Notable changes to Terminote are documented here. Versions follow Semantic Versi
 
 ## [0.1.0-beta.5] - 2026-12-25
 
-December 25 public beta release introducing single-note & folder slide presentations, fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source licensing.
+December 25 public beta release introducing single-note & folder slide presentations, TUI pane border frames, dynamic global corner radius customization (default squared), fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source licensing.
 
 ### Added
-- **Slides presentation mode (`[present]` / `Shift+V`):** turn any single note or all visible notes in a folder (`[present]` in note list header / `[present folder]` in folder `[menu]`) into a fullscreen terminal slide deck with smart fence-aware splitting (`---` dividers or `#`/`##` headings with cover slide), continuous cross-note navigation, overview grid (`o`), browser fullscreen (`f`), keyboard & touch-swipe controls (`←`/`→`/`↑`/`↓`/`Space`/`h`/`j`/`k`/`l`/`Home`/`End`/`Esc`), progress bar, and full theme, font, local image, and read-only dynamic table support.
+- **Slides presentation mode (`[present]` / `Shift+V` / `Shift+E`):** turn any single note (`[present]` / `Shift+V`) or all visible notes in a folder (`[present]` / `Shift+E` in note list header, `[present folder]` in folder `[menu]`) into a fullscreen terminal slide deck with smart fence-aware splitting (`---` dividers or `#`/`##` headings with cover slide), continuous cross-note navigation, overview grid (`o`), browser fullscreen (`f`), keyboard & touch-swipe controls (`←`/`→`/`↑`/`↓`/`Space`/`h`/`j`/`k`/`l`/`Home`/`End`/`Esc`), progress bar, and full theme, font, local image, and read-only dynamic table support.
+- **TUI pane border frames:** every pane now renders inside a bordered terminal frame with an embedded top-border label (`[folders]`, `[notes]`, dynamic `[editor]` / `[preview]` per editor pane, and `[releases]`) with equal `10px` spacing across all 5 themes and accent focus highlighting.
+- **Dynamic corner radius customization (`[palette]`):** defaults globally to crisp squared corners (`0px`) with live presets (`[square 0px]`, `[subtle 2px]`, `[soft 4px]`, `[round 8px]`), custom `0`–`16px` input, full arrow-key navigation (`↑`/`↓`/`←`/`→`/`Enter`), and `localStorage` persistence (`terminote.radius.v1`) driving `--radius`, `--radius-sm`, and `--radius-lg`.
 - **Safe fenced code blocks:** renders ` ``` ` and `~~~` code blocks inside HTML-escaped `<pre class="md-code-block"><code>` elements across both Markdown Preview and Slides.
 - **Hybrid real-time PWA auto-updates:** polls for new deployments every 60s, on tab refocus, and on reconnect; activates and reloads silently once autosaved and idle/refocused, or shows a non-disruptive `[update]` topbar button while actively editing, in a modal, or presenting.
 - **Open-source GitHub integration, contributor guide & MIT License:** added root `LICENSE` (`Copyright (c) 2026 syntaxboybe`), `"license": "MIT"` and repository metadata in `package.json`, `[github] contribute` in the sidebar footer, repository link in the Changelog header, revamped `README.md` with app logo and badges, and `CONTRIBUTING.md`.
@@ -16,6 +18,7 @@ December 25 public beta release introducing single-note & folder slide presentat
 ### Changed
 - **Empty default folders & unfiled notes:** removed preset default folders (`Inbox`, `Projects`, `Archive`) so new users start with an empty folder list; notes created without folders stay unfiled under `[all notes]`, and any user-created folder can be renamed or deleted.
 - **Cleaner empty editor heading:** removed the `$` prefix from the empty editor `Nothing open` heading.
+- **Sharp theme-aware focus outlines:** replaced browser-default rounded `outline: auto` rings with `:focus-visible` outlines that follow `--radius` cleanly on focused folders, notes, and controls.
 
 ### Fixed
 - **Fresh deployments on reload:** switched PWA service worker navigation to network-first (`cache: 'no-cache'`) with offline cache fallback and `updateViaCache: 'none'` so new GitHub Pages deploys load without getting stuck on stale cached HTML.
