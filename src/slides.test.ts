@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseNoteToSlides } from './slides'
+import { parseNoteToSlides, parseNotesToDeck } from './slides'
 
 describe('parseNoteToSlides', () => {
   it('splits explicit --- separators, trims empty chunks, and prepends cover slide when slide 1 has no # heading', () => {
@@ -177,6 +177,47 @@ describe('parseNoteToSlides', () => {
       kind: 'cover',
       title: 'Untitled note',
       markdown: '',
+    })
+  })
+})
+
+describe('parseNotesToDeck', () => {
+  it('combines multiple notes in order, tags each slide with source noteId/noteTitle, and re-indexes continuously', () => {
+    const slides = parseNotesToDeck('Projects', [
+      {
+        id: 'n1',
+        title: 'Kickoff',
+        body: '## Goals\n- Launch fast',
+        tags: ['q4'],
+        status: 'Active',
+      },
+      {
+        id: 'n2',
+        title: 'Timeline',
+        body: 'Week 1: Build\n---\nWeek 2: Ship',
+        tags: ['plan'],
+        status: 'In-progress',
+      },
+    ])
+
+    // Note 1 -> Cover + Goals (2 slides); Note 2 -> Cover + Week 1 + Week 2 (3 slides)
+    expect(slides).toHaveLength(5)
+    expect(slides.map((slide) => slide.index)).toEqual([0, 1, 2, 3, 4])
+    expect(slides[0]).toMatchObject({ kind: 'cover', title: 'Kickoff', noteId: 'n1', noteTitle: 'Kickoff' })
+    expect(slides[1]).toMatchObject({ kind: 'content', title: 'Goals', noteId: 'n1', noteTitle: 'Kickoff' })
+    expect(slides[2]).toMatchObject({ kind: 'cover', title: 'Timeline', noteId: 'n2', noteTitle: 'Timeline' })
+    expect(slides[3]).toMatchObject({ kind: 'content', title: 'Week 1: Build', noteId: 'n2', noteTitle: 'Timeline' })
+    expect(slides[4]).toMatchObject({ kind: 'content', title: 'Week 2: Ship', noteId: 'n2', noteTitle: 'Timeline' })
+  })
+
+  it('returns a single fallback cover slide when notes array is empty', () => {
+    const slides = parseNotesToDeck('Empty Folder', [])
+    expect(slides).toHaveLength(1)
+    expect(slides[0]).toMatchObject({
+      index: 0,
+      kind: 'cover',
+      title: 'Empty Folder',
+      markdown: 'No notes to present.',
     })
   })
 })

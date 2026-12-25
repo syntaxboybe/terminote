@@ -3,15 +3,21 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { renderMarkdown } from './markdown'
 import type { TableStyle } from './markdownTables'
 import type { StoredImage } from './noteImages'
-import { parseNoteToSlides } from './slides'
+import { parseNotesToDeck } from './slides'
+
+export type SlideDeckNote = {
+  id: string
+  title: string
+  body: string
+  tags: string[]
+  statusLabel: string
+}
 
 export type SlideDeckProps = {
-  noteTitle: string
-  noteBody: string
-  noteTags: string[]
-  noteStatusLabel: string
+  deckTitle: string
+  notes: SlideDeckNote[]
   images: Record<string, StoredImage>
-  tableStyles: Record<string, TableStyle>
+  tableStylesByNoteId?: Record<string, Record<string, TableStyle>>
   onClose: () => void
 }
 
@@ -20,18 +26,27 @@ function formatSlideNumber(num: number): string {
 }
 
 export default function SlideDeck({
-  noteTitle,
-  noteBody,
-  noteTags,
-  noteStatusLabel,
+  deckTitle,
+  notes,
   images,
-  tableStyles,
+  tableStylesByNoteId,
   onClose,
 }: SlideDeckProps) {
-  const displayTitle = noteTitle.trim() || 'Untitled note'
+  const displayTitle = deckTitle.trim() || 'Untitled note'
+  const isMultiNote = notes.length > 1
   const slides = useMemo(
-    () => parseNoteToSlides(noteTitle, noteBody, { tags: noteTags, status: noteStatusLabel }),
-    [noteTitle, noteBody, noteTags, noteStatusLabel],
+    () =>
+      parseNotesToDeck(
+        displayTitle,
+        notes.map((note) => ({
+          id: note.id,
+          title: note.title,
+          body: note.body,
+          tags: note.tags,
+          status: note.statusLabel,
+        })),
+      ),
+    [displayTitle, notes],
   )
 
   const [activeIndex, setActiveIndex] = useState(0)
@@ -207,6 +222,8 @@ export default function SlideDeck({
   const coverHasH1 = currentSlide.kind === 'cover' && currentSlide.markdown.startsWith('# ')
   const slideMetaTags = currentSlide.meta?.tags ?? []
   const slideMetaStatus = currentSlide.meta?.status
+  const activeTableStyles = (currentSlide.noteId ? tableStylesByNoteId?.[currentSlide.noteId] : undefined) ?? {}
+  const hudLabel = isMultiNote && currentSlide.noteTitle ? `${displayTitle} · ${currentSlide.noteTitle}` : displayTitle
 
   return (
     <section
@@ -242,7 +259,7 @@ export default function SlideDeck({
                 >
                   <span className="slide-overview-meta">
                     <span>{formatSlideNumber(slide.index + 1)}</span>
-                    <span>{slide.kind}</span>
+                    <span>{isMultiNote && slide.noteTitle ? slide.noteTitle : slide.kind}</span>
                   </span>
                   <strong>{slide.title}</strong>
                 </button>
@@ -256,7 +273,7 @@ export default function SlideDeck({
                 {!coverHasH1 && <h1 className="slide-cover-title">{currentSlide.title}</h1>}
                 {currentSlide.markdown && (
                   <div className="slide-markdown markdown-preview">
-                    {renderMarkdown(currentSlide.markdown, { images, tableStyles })}
+                    {renderMarkdown(currentSlide.markdown, { images, tableStyles: activeTableStyles })}
                   </div>
                 )}
                 {(slideMetaStatus || slideMetaTags.length > 0) && (
@@ -270,7 +287,7 @@ export default function SlideDeck({
               </div>
             ) : (
               <div className="slide-markdown markdown-preview">
-                {renderMarkdown(currentSlide.markdown, { images, tableStyles })}
+                {renderMarkdown(currentSlide.markdown, { images, tableStyles: activeTableStyles })}
               </div>
             )}
           </article>
@@ -279,7 +296,7 @@ export default function SlideDeck({
 
       <footer className="slide-hud">
         <div className="slide-hud-info">
-          <span className="slide-hud-title">{displayTitle}</span>
+          <span className="slide-hud-title">{hudLabel}</span>
           <span className="slide-hud-counter" aria-live="polite">
             {`${formatSlideNumber(safeIndex + 1)} / ${formatSlideNumber(slides.length)}`}
           </span>

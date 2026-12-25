@@ -592,4 +592,45 @@ describe('modal accessibility', () => {
     expect(screen.getByRole('dialog', { name: 'Presenting: Quarterly Demo' })).toBeTruthy()
     expect((await axe.run(document.body)).violations).toEqual([])
   })
+
+  it('presents all notes inside one folder as a continuous multi-note deck via list [present] and folder [present folder]', async () => {
+    const folderNotes = [
+      { ...savedNote, id: 'n1', title: 'Part One', body: '## Intro\n- Context', folder: 'Talks' },
+      { ...savedNote, id: 'n2', title: 'Part Two', body: '## Demo\n- Live run', folder: 'Talks' },
+      { ...savedNote, id: 'n3', title: 'Other Note', body: 'Unrelated', folder: 'Other' },
+    ]
+    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Talks', 'Other', 'Empty']))
+    localStorage.setItem('terminote.notes.v1', JSON.stringify(folderNotes))
+    render(<App />)
+
+    // Select Talks folder and click list header [present]
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-folder-name="Talks"]')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Present folder notes' }))
+
+    expect(screen.getByRole('dialog', { name: 'Presenting: Talks' })).toBeTruthy()
+    expect(screen.getByText('01 / 04')).toBeTruthy()
+    expect(screen.getByText('Talks · Part One')).toBeTruthy()
+
+    // Advance across Part One (2 slides) into Part Two (slide 3)
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(screen.getByText('02 / 04')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(screen.getByText('03 / 04')).toBeTruthy()
+    expect(screen.getByText('Talks · Part Two')).toBeTruthy()
+    expect((await axe.run(document.body)).violations).toEqual([])
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Presenting: Talks' })).toBeNull()
+
+    // Launch via folder [menu] -> [present folder]
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions for Talks' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Present folder' }))
+    expect(screen.getByRole('dialog', { name: 'Presenting: Talks' })).toBeTruthy()
+    expect(screen.getByText('01 / 04')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    // Empty folder disables [present folder]
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions for Empty' }))
+    expect((screen.getByRole('menuitem', { name: 'Present folder' }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })

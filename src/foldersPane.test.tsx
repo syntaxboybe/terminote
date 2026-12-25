@@ -73,7 +73,7 @@ describe('folders pane and menu keyboard navigation', () => {
       return el!
     })
     const items = within(menu).getAllByRole('menuitem')
-    expect(items).toHaveLength(5)
+    expect(items).toHaveLength(6)
     await waitFor(() => expect(document.activeElement).toBe(items[0]))
 
     // ArrowDown moves through menu items, ArrowUp moves back

@@ -39,17 +39,23 @@ const SAMPLE_IMAGES: Record<string, StoredImage> = {
   },
 }
 
+const SINGLE_NOTE = {
+  id: 'n1',
+  title: 'Terminote Pitch',
+  body: SAMPLE_BODY,
+  tags: ['slides', 'demo'],
+  statusLabel: 'Active',
+}
+
 describe('SlideDeck presentation overlay', () => {
   it('renders cover and content slides with keyboard and HUD navigation', () => {
     const onClose = vi.fn()
     render(
       <SlideDeck
-        noteTitle="Terminote Pitch"
-        noteBody={SAMPLE_BODY}
-        noteTags={['slides', 'demo']}
-        noteStatusLabel="Active"
+        deckTitle="Terminote Pitch"
+        notes={[SINGLE_NOTE]}
         images={SAMPLE_IMAGES}
-        tableStyles={{ 'table-0': 'box' }}
+        tableStylesByNoteId={{ n1: { 'table-0': 'box' } }}
         onClose={onClose}
       />,
     )
@@ -85,16 +91,49 @@ describe('SlideDeck presentation overlay', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('flows continuously across multiple notes in a folder deck and displays source note labels in HUD and overview grid', async () => {
+    render(
+      <SlideDeck
+        deckTitle="Projects"
+        notes={[
+          { id: 'n1', title: 'Kickoff', body: '## Goals\n- Ship v1', tags: ['q4'], statusLabel: 'Active' },
+          { id: 'n2', title: 'Timeline', body: 'Week 1\n---\nWeek 2', tags: [], statusLabel: 'In-progress' },
+        ]}
+        images={{}}
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('dialog', { name: 'Presenting: Projects' })).toBeTruthy()
+    expect(screen.getByText('01 / 05')).toBeTruthy()
+    expect(screen.getByText('Projects · Kickoff')).toBeTruthy()
+
+    // Slide 2: Kickoff -> Goals
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(screen.getByText('02 / 05')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Goals' })).toBeTruthy()
+    expect(screen.getByText('Projects · Kickoff')).toBeTruthy()
+
+    // Slide 3: Flows directly into Note 2 (Timeline cover)
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(screen.getByText('03 / 05')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Timeline' })).toBeTruthy()
+    expect(screen.getByText('Projects · Timeline')).toBeTruthy()
+
+    // Overview grid shows note titles on cards and passes axe audit
+    fireEvent.keyDown(window, { key: 'o' })
+    expect(screen.getByRole('button', { name: /Slide 4: Week 1/ })).toBeTruthy()
+    expect(screen.getAllByText('Timeline').length).toBeGreaterThanOrEqual(1)
+    expect((await axe.run(document.body)).violations).toEqual([])
+  })
+
   it('toggles overview grid, jumps to chosen slide, and uses Escape to close grid before closing deck', async () => {
     const onClose = vi.fn()
     render(
       <SlideDeck
-        noteTitle="Terminote Pitch"
-        noteBody={SAMPLE_BODY}
-        noteTags={[]}
-        noteStatusLabel="Active"
+        deckTitle="Terminote Pitch"
+        notes={[SINGLE_NOTE]}
         images={SAMPLE_IMAGES}
-        tableStyles={{}}
         onClose={onClose}
       />,
     )
@@ -134,12 +173,9 @@ describe('SlideDeck presentation overlay', () => {
 
     render(
       <SlideDeck
-        noteTitle="Terminote Pitch"
-        noteBody={SAMPLE_BODY}
-        noteTags={['demo']}
-        noteStatusLabel="Active"
+        deckTitle="Terminote Pitch"
+        notes={[SINGLE_NOTE]}
         images={SAMPLE_IMAGES}
-        tableStyles={{}}
         onClose={vi.fn()}
       />,
     )

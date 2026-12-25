@@ -11,6 +11,16 @@ export type Slide = {
   title: string
   markdown: string
   meta?: SlideMeta
+  noteId?: string
+  noteTitle?: string
+}
+
+export type SlideNoteInput = {
+  id: string
+  title: string
+  body: string
+  tags?: string[]
+  status?: string
 }
 
 const FENCE_OPEN_PATTERN = /^\s*(`{3,}|~{3,})/
@@ -179,4 +189,38 @@ export function parseNoteToSlides(title: string, body: string, meta?: SlideMeta)
       meta,
     },
   ]
+}
+
+export function parseNotesToDeck(deckTitle: string, entries: SlideNoteInput[]): Slide[] {
+  const safeDeckTitle = deckTitle.trim() || 'Presentation'
+  if (!entries.length) {
+    return [
+      {
+        index: 0,
+        kind: 'cover',
+        title: safeDeckTitle,
+        markdown: 'No notes to present.',
+      },
+    ]
+  }
+
+  const combined: Array<Omit<Slide, 'index'>> = []
+  for (const entry of entries) {
+    const noteTitle = entry.title.trim() || 'Untitled note'
+    const noteSlides = parseNoteToSlides(entry.title, entry.body, {
+      tags: entry.tags,
+      status: entry.status,
+    })
+    for (const slide of noteSlides) {
+      combined.push({
+        kind: slide.kind,
+        title: slide.title,
+        markdown: slide.markdown,
+        ...(slide.meta ? { meta: slide.meta } : {}),
+        noteId: entry.id,
+        noteTitle,
+      })
+    }
+  }
+  return indexSlides(combined)
 }
