@@ -113,7 +113,7 @@ export function deleteFolderTree(folders: string[], notes: Note[], folder: strin
   const movedNotes = notes.filter((note) => isFolderOrDescendant(note.folder, folder)).length
   return {
     folders: folders.filter((item) => !subtree.includes(item)),
-    notes: notes.map((note) => isFolderOrDescendant(note.folder, folder) ? { ...note, folder: 'Inbox' } : note),
+    notes: notes.map((note) => isFolderOrDescendant(note.folder, folder) ? { ...note, folder: '' } : note),
     subtree,
     movedNotes,
   }

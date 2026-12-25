@@ -83,9 +83,9 @@ function loadNotes(): Note[] {
 function loadFolders(): string[] {
   try {
     const saved = localStorage.getItem(FOLDER_KEY)
-    return normalizeFolderTree(saved ? JSON.parse(saved) : ['Inbox', 'Projects', 'Archive'])
+    return normalizeFolderTree(saved ? JSON.parse(saved) : [])
   } catch {
-    return ['Inbox', 'Projects', 'Archive']
+    return []
   }
 }
 
@@ -776,11 +776,9 @@ function App() {
       }
       if (key === 's') { event.preventDefault(); event.stopPropagation(); addFolder(folderMenuOpen); setFolderMenuOpen(null); return }
       if (key === 'n') { event.preventDefault(); event.stopPropagation(); createNote(folderMenuOpen); setFolderMenuOpen(null); return }
-      if (folderMenuOpen !== 'Inbox') {
-        if (key === 'v') { event.preventDefault(); event.stopPropagation(); toggleFolderHidden(folderMenuOpen); setFolderMenuOpen(null); return }
-        if (key === 'r') { event.preventDefault(); event.stopPropagation(); renameFolder(folderMenuOpen); setFolderMenuOpen(null); return }
-        if (key === 'd') { event.preventDefault(); event.stopPropagation(); deleteFolder(folderMenuOpen); setFolderMenuOpen(null); return }
-      }
+      if (key === 'v') { event.preventDefault(); event.stopPropagation(); toggleFolderHidden(folderMenuOpen); setFolderMenuOpen(null); return }
+      if (key === 'r') { event.preventDefault(); event.stopPropagation(); renameFolder(folderMenuOpen); setFolderMenuOpen(null); return }
+      if (key === 'd') { event.preventDefault(); event.stopPropagation(); deleteFolder(folderMenuOpen); setFolderMenuOpen(null); return }
       return
     }
 
@@ -906,12 +904,12 @@ function App() {
         addFolder(folderFilter)
         return
       }
-      if (key === 'r' && isFolderSelected && folderFilter !== 'Inbox') {
+      if (key === 'r' && isFolderSelected) {
         event.preventDefault()
         renameFolder(folderFilter)
         return
       }
-      if (key === 'v' && isFolderSelected && folderFilter !== 'Inbox') {
+      if (key === 'v' && isFolderSelected) {
         event.preventDefault()
         toggleFolderHidden(folderFilter)
         return
@@ -923,7 +921,7 @@ function App() {
       }
       if (key === 'd') {
         event.preventDefault()
-        if (isFolderSelected && folderFilter !== 'Inbox') deleteFolder(folderFilter)
+        if (isFolderSelected) deleteFolder(folderFilter)
         return
       }
       if (!event.shiftKey && (key === 'h' || key === 'ArrowLeft')) {
@@ -1232,7 +1230,7 @@ function App() {
 
   function createNote(targetFolder?: string, targetPaneId?: string) {
     const id = crypto.randomUUID()
-    const note: Note = { id, title: 'Untitled note', body: '', folder: targetFolder || (folderFilter === 'All notes' || folderFilter === 'Trash' ? 'Inbox' : folderFilter), tags: [], status: 'active', createdAt: Date.now(), updatedAt: Date.now(), order: Date.now() }
+    const note: Note = { id, title: 'Untitled note', body: '', folder: targetFolder ?? (folderFilter === 'All notes' || folderFilter === 'Trash' ? '' : folderFilter), tags: [], status: 'active', createdAt: Date.now(), updatedAt: Date.now(), order: Date.now() }
     setNotes((all) => [note, ...all])
     assignNoteToEditor(id, false, targetPaneId)
     setMobileNav(false)
@@ -1384,9 +1382,9 @@ function App() {
   function restoreFromTrash(noteId: string) {
     const note = notes.find((item) => item.id === noteId)
     if (!note) return
-    const missingFolder = !folders.includes(note.folder)
+    const missingFolder = Boolean(note.folder && !folders.includes(note.folder))
     setNotes((all) => restoreNote(all, noteId, folders))
-    if (missingFolder) alert('Original folder no longer exists. Note restored to Inbox.')
+    if (missingFolder) alert('Original folder no longer exists. Note restored to All notes.')
     if (selectedId === noteId) setFolderFilter('All notes')
   }
 
@@ -1531,9 +1529,9 @@ function App() {
     const ids = [...activeSelectedIds]
     if (!ids.length) return
     const idSet = new Set(ids)
-    const missingFolders = notes.some((note) => idSet.has(note.id) && !folders.includes(note.folder))
+    const missingFolders = notes.some((note) => idSet.has(note.id) && Boolean(note.folder) && !folders.includes(note.folder))
     setNotes((all) => restoreNotes(all, ids, folders))
-    if (missingFolders) alert('Some original folders no longer exist. Those notes were restored to Inbox.')
+    if (missingFolders) alert('Some original folders no longer exist. Those notes were restored to All notes.')
     clearBulkSelection()
   }
 
@@ -1568,7 +1566,6 @@ function App() {
   }
 
   function renameFolder(folder: string) {
-    if (folder === 'Inbox') return
     setRenameTarget(folder)
     setRenameValue(folder.split('/').pop() || folder)
   }
@@ -1592,12 +1589,11 @@ function App() {
   }
 
   function deleteFolder(folder: string) {
-    if (folder === 'Inbox') return alert('Inbox cannot be deleted.')
     const subtree = folders.filter((item) => isFolderOrDescendant(item, folder))
     const noteCount = notes.filter((note) => isFolderOrDescendant(note.folder, folder)).length
     setConfirmation({
       title: 'Delete folder subtree?',
-      message: `Delete ${subtree.length} folder${subtree.length === 1 ? '' : 's'} under “${folder}”? ${noteCount} note${noteCount === 1 ? '' : 's'} will move to Inbox.`,
+      message: `Delete ${subtree.length} folder${subtree.length === 1 ? '' : 's'} under “${folder}”? ${noteCount} note${noteCount === 1 ? '' : 's'} will stay in All notes.`,
       confirmLabel: 'Delete folders',
       onConfirm: () => {
         const result = deleteFolderTree(folders, notes, folder)
@@ -1605,7 +1601,7 @@ function App() {
         setNotes(result.notes)
         setHiddenFolders((all) => all.filter((item) => !isFolderOrDescendant(item, folder)))
         setExpandedFolders((all) => all.filter((item) => !isFolderOrDescendant(item, folder)))
-        if (isFolderOrDescendant(folderFilter, folder)) setFolderFilter('Inbox')
+        if (isFolderOrDescendant(folderFilter, folder)) setFolderFilter('All notes')
       },
     })
   }
@@ -1661,9 +1657,9 @@ function App() {
     const used = new Set<string>()
     const files: Record<string, Uint8Array> = {}
     for (const note of notes.filter((item) => item.deletedAt === undefined)) {
-      const folderSegments = note.folder.split('/').map(safeFileSegment)
+      const folderSegments = note.folder ? note.folder.split('/').map(safeFileSegment) : []
       const folderPath = folderSegments.join('/')
-      const basePath = `${folderPath}/${safeFileSegment(note.title || 'Untitled note')}.md`
+      const basePath = folderPath ? `${folderPath}/${safeFileSegment(note.title || 'Untitled note')}.md` : `${safeFileSegment(note.title || 'Untitled note')}.md`
       const path = uniqueArchivePath(basePath, used)
       const rewritten = rewriteImagesForZip(note.body, folderSegments.length, images)
       files[path] = strToU8(noteToMarkdown({ ...note, body: rewritten.body }))
@@ -1684,7 +1680,7 @@ function App() {
     const selectedFiles = [...(event.target.files ?? [])]
     event.target.value = ''
     if (!selectedFiles.length) return
-    const defaultFolder = folders.includes(folderFilter) ? folderFilter : 'Inbox'
+    const defaultFolder = folders.includes(folderFilter) ? folderFilter : ''
     try {
       const imported: Note[] = []
       const importedImages: StoredImage[] = []
@@ -1733,9 +1729,9 @@ function App() {
         return note
       })
       setNotes((all) => [...unique, ...all])
-      setFolders((all) => normalizeFolderTree([...all, ...unique.flatMap((note) => note.folder.split('/').map((_, index, parts) => parts.slice(0, index + 1).join('/')))]))
+      setFolders((all) => normalizeFolderTree([...all, ...unique.flatMap((note) => note.folder ? expandFolderAncestors(note.folder) : [])]))
       assignNoteToEditor(unique[0].id)
-      setFolderFilter(unique[0].folder)
+      setFolderFilter(unique[0].folder || 'All notes')
     } catch (error) {
       alert(`Could not import Markdown: ${error instanceof Error ? error.message : 'Invalid file.'}`)
     }
@@ -1840,8 +1836,8 @@ function App() {
         <button data-nav-item="All notes" className={`nav-item ${folderFilter === 'All notes' ? 'selected' : ''}`} aria-label="All notes" onClick={() => { setVimMode('normal'); setFolderFilter('All notes'); setMobileNav(false) }}><span>{renderMnemonicLabel('all notes')}</span><b>{notes.filter((note) => note.deletedAt === undefined).length}</b></button>
         <button data-nav-item="Trash" className={`nav-item ${folderFilter === 'Trash' ? 'selected' : ''}`} aria-label="Trash" onClick={() => { setVimMode('normal'); setFolderFilter('Trash'); setMobileNav(false) }}><span>{renderMnemonicLabel('trash')}</span><b>{notes.filter((note) => note.deletedAt !== undefined).length}</b></button>
         <div className="sidebar-section"><div className="folder-heading"><span>FOLDERS</span><span className="folder-tools"><button className={`mini-button hidden-toggle ${showHidden ? 'active' : ''}`} data-tooltip={showHidden ? 'Hide hidden menus (Shift+U)' : 'Show hidden menus (Shift+U)'} onClick={() => setShowHidden((value) => !value)} aria-label={showHidden ? 'Hide hidden sidebar menus' : 'Show hidden sidebar menus'}>{renderMnemonicLabel('unhide')}</button><button className="mini-button" data-tooltip="Create folder (Shift+D / a)" onClick={() => addFolder()} aria-label="Add folder">{renderMnemonicLabel('dir')}</button></span></div>
-          {visibleFolders.map((folder) => { const parts = folder.split('/'); const depth = parts.length - 1; const hasChildren = folders.some((child) => child.startsWith(`${folder}/`)); const isExpanded = expandedFolders.includes(folder) || Boolean(query.trim() && visibleFolders.some((child) => child.startsWith(`${folder}/`))); return <div key={folder} className={`folder-row ${folderDropTarget?.name === folder ? `drop-${folderDropTarget.position}` : ''}`} style={{ '--folder-depth': depth } as CSSProperties}>{visibleFolders.some((child) => child.startsWith(`${folder}/`)) && <svg className="folder-tree-parent-stem" viewBox="0 0 18 36" aria-hidden="true"><path d="M 7 24 V 36" /></svg>}<button data-folder-name={folder} aria-expanded={hasChildren ? isExpanded : undefined} draggable onPointerDown={(event) => { if (event.pointerType !== 'mouse' && draggedNoteId) event.preventDefault() }} onDragStart={() => setDraggedFolder(folder)} onDragOver={(event) => { event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setFolderDropTarget({ name: folder, position }) }} onDragLeave={() => setFolderDropTarget(null)} onDrop={() => { if (draggedNoteId) moveNoteToFolder(draggedNoteId, folder); else reorderFolder(folder, folderDropTarget?.position) }} onDragEnd={() => { setDraggedFolder(null); setDraggedNoteId(null); setFolderDropTarget(null) }} className={`nav-item folder-depth-${folder.split('/').length - 1} ${folderFilter === folder ? 'selected' : ''}`} onClick={() => { setVimMode('normal'); setFolderFilter(folder); setMobileNav(false); if (hasChildren) toggleFolderExpanded(folder) }}><span className="folder-tree-gutter" aria-hidden="true">{Array.from({ length: depth }, (_, level) => { const last = level === depth - 1; const branch = last ? folder : parts.slice(0, level + 2).join('/'); const continues = hasFollowingFolderSibling(visibleFolders, branch); if (!last && !continues) return <span className="folder-tree-column empty" key={level} />; const path = last ? (continues ? 'M 7 0 V 36 M 7 18 H 18' : 'M 7 0 V 18 H 18') : 'M 7 0 V 36'; return <svg className="folder-tree-segment" key={level} viewBox="0 0 18 36"><path d={path} /></svg> })}</span><span className="folder-icon" aria-hidden="true"></span> <span className="folder-label">{highlightMatches(folder.split('/').pop() || folder, query)}</span><span className="tree-chevron" onClick={(event) => { event.stopPropagation(); if (hasChildren) toggleFolderExpanded(folder) }}>{hasChildren ? (isExpanded ? '⌄' : '›') : ''}</span><b>{notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length || ''}</b></button><div className="folder-actions"><button className="kebab-button" data-tooltip="Folder actions (m)" aria-label={`Open actions for ${folder}`} aria-expanded={folderMenuOpen === folder} onClick={(event) => { event.stopPropagation(); setFolderFilter(folder); setFolderMenuOpen((open) => open === folder ? null : folder) }}>{renderMnemonicLabel('menu')}</button>{folderMenuOpen === folder && <div className="action-menu folder-menu" role="menu" aria-label={`Folder actions for ${folder}`}><button role="menuitem" aria-label="Create sub-folder" onClick={() => { addFolder(folder); setFolderMenuOpen(null) }}><span>[create sub-folder]</span><kbd>s</kbd></button><button role="menuitem" aria-label="Create note here" onClick={() => { createNote(folder); setFolderMenuOpen(null) }}><span>[create note here]</span><kbd>n</kbd></button>{folder !== 'Inbox' && <><button role="menuitem" aria-label={hiddenFolders.includes(folder) ? 'Show in sidebar' : 'Hide from sidebar'} onClick={() => { toggleFolderHidden(folder); setFolderMenuOpen(null) }}><span>{hiddenFolders.includes(folder) ? '[show in sidebar]' : '[hide from sidebar]'}</span><kbd>v</kbd></button><button role="menuitem" aria-label="Rename folder" onClick={() => { renameFolder(folder); setFolderMenuOpen(null) }}><span>[rename folder]</span><kbd>r</kbd></button><button role="menuitem" className="danger" aria-label="Delete folder" onClick={() => { deleteFolder(folder); setFolderMenuOpen(null) }}><span>[delete folder]</span><kbd>d</kbd></button></>}</div>}</div></div>})}
-          {query.trim() && !visibleFolders.length && <p className="empty-folders">No matching folders.</p>}
+          {visibleFolders.map((folder) => { const parts = folder.split('/'); const depth = parts.length - 1; const hasChildren = folders.some((child) => child.startsWith(`${folder}/`)); const isExpanded = expandedFolders.includes(folder) || Boolean(query.trim() && visibleFolders.some((child) => child.startsWith(`${folder}/`))); return <div key={folder} className={`folder-row ${folderDropTarget?.name === folder ? `drop-${folderDropTarget.position}` : ''}`} style={{ '--folder-depth': depth } as CSSProperties}>{visibleFolders.some((child) => child.startsWith(`${folder}/`)) && <svg className="folder-tree-parent-stem" viewBox="0 0 18 36" aria-hidden="true"><path d="M 7 24 V 36" /></svg>}<button data-folder-name={folder} aria-expanded={hasChildren ? isExpanded : undefined} draggable onPointerDown={(event) => { if (event.pointerType !== 'mouse' && draggedNoteId) event.preventDefault() }} onDragStart={() => setDraggedFolder(folder)} onDragOver={(event) => { event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setFolderDropTarget({ name: folder, position }) }} onDragLeave={() => setFolderDropTarget(null)} onDrop={() => { if (draggedNoteId) moveNoteToFolder(draggedNoteId, folder); else reorderFolder(folder, folderDropTarget?.position) }} onDragEnd={() => { setDraggedFolder(null); setDraggedNoteId(null); setFolderDropTarget(null) }} className={`nav-item folder-depth-${folder.split('/').length - 1} ${folderFilter === folder ? 'selected' : ''}`} onClick={() => { setVimMode('normal'); setFolderFilter(folder); setMobileNav(false); if (hasChildren) toggleFolderExpanded(folder) }}><span className="folder-tree-gutter" aria-hidden="true">{Array.from({ length: depth }, (_, level) => { const last = level === depth - 1; const branch = last ? folder : parts.slice(0, level + 2).join('/'); const continues = hasFollowingFolderSibling(visibleFolders, branch); if (!last && !continues) return <span className="folder-tree-column empty" key={level} />; const path = last ? (continues ? 'M 7 0 V 36 M 7 18 H 18' : 'M 7 0 V 18 H 18') : 'M 7 0 V 36'; return <svg className="folder-tree-segment" key={level} viewBox="0 0 18 36"><path d={path} /></svg> })}</span><span className="folder-icon" aria-hidden="true"></span> <span className="folder-label">{highlightMatches(folder.split('/').pop() || folder, query)}</span><span className="tree-chevron" onClick={(event) => { event.stopPropagation(); if (hasChildren) toggleFolderExpanded(folder) }}>{hasChildren ? (isExpanded ? '⌄' : '›') : ''}</span><b>{notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length || ''}</b></button><div className="folder-actions"><button className="kebab-button" data-tooltip="Folder actions (m)" aria-label={`Open actions for ${folder}`} aria-expanded={folderMenuOpen === folder} onClick={(event) => { event.stopPropagation(); setFolderFilter(folder); setFolderMenuOpen((open) => open === folder ? null : folder) }}>{renderMnemonicLabel('menu')}</button>{folderMenuOpen === folder && <div className="action-menu folder-menu" role="menu" aria-label={`Folder actions for ${folder}`}><button role="menuitem" aria-label="Create sub-folder" onClick={() => { addFolder(folder); setFolderMenuOpen(null) }}><span>[create sub-folder]</span><kbd>s</kbd></button><button role="menuitem" aria-label="Create note here" onClick={() => { createNote(folder); setFolderMenuOpen(null) }}><span>[create note here]</span><kbd>n</kbd></button><button role="menuitem" aria-label={hiddenFolders.includes(folder) ? 'Show in sidebar' : 'Hide from sidebar'} onClick={() => { toggleFolderHidden(folder); setFolderMenuOpen(null) }}><span>{hiddenFolders.includes(folder) ? '[show in sidebar]' : '[hide from sidebar]'}</span><kbd>v</kbd></button><button role="menuitem" aria-label="Rename folder" onClick={() => { renameFolder(folder); setFolderMenuOpen(null) }}><span>[rename folder]</span><kbd>r</kbd></button><button role="menuitem" className="danger" aria-label="Delete folder" onClick={() => { deleteFolder(folder); setFolderMenuOpen(null) }}><span>[delete folder]</span><kbd>d</kbd></button></div>}</div></div>})}
+          {!visibleFolders.length && <p className="empty-folders">{query.trim() ? 'No matching folders.' : 'No folders yet. Use [dir] to create one.'}</p>}
         </div>
         <div className="sidebar-foot"><button className="changelog-link" data-tooltip={changelogOpen ? 'Back to notes (Shift+R / Esc)' : 'Release notes (Shift+R)'} aria-label={changelogOpen ? 'Back to notes' : 'Open changelog'} onClick={() => { setChangelogOpen((open) => !open); setMobileNav(false) }}><span>{changelogOpen ? renderMnemonicLabel('return') : renderMnemonicLabel('releases')}</span><span>v{APP_VERSION}</span></button><a className="repo-link" href="https://github.com/syntaxboybe/terminote" target="_blank" rel="noopener noreferrer" data-tooltip="Open source on GitHub" aria-label="GitHub repository (open source)"><span>[github]</span><span>contribute</span></a><span className="copyright">© {new Date().getFullYear()} syntaxboybe</span></div>
       </aside>

@@ -12,8 +12,9 @@ describe('trash operations', () => {
   it('restores to original folder and preserves note data and timestamps', () => {
     expect(restoreNote([{ ...note, deletedAt: 30 }], note.id, ['Inbox', 'Projects'])[0]).toEqual(note)
   })
-  it('restores to Inbox if original folder no longer exists', () => {
-    expect(restoreNote([{ ...note, deletedAt: 30 }], note.id, ['Inbox'])[0]).toEqual({ ...note, folder: 'Inbox' })
+  it('restores as unfiled if original folder no longer exists', () => {
+    expect(restoreNote([{ ...note, deletedAt: 30 }], note.id, ['Work'])[0]).toEqual({ ...note, folder: '' })
+    expect(restoreNote([{ ...note, folder: '', deletedAt: 30 }], note.id, [])[0]).toEqual({ ...note, folder: '' })
   })
   it('permanently deletes only requested note', () => {
     expect(permanentlyDeleteNote([{ ...note, deletedAt: 30 }, { ...note, id: 'other' }], note.id)).toEqual([{ ...note, id: 'other' }])
@@ -24,9 +25,9 @@ describe('trash operations', () => {
     expect(trashed.map((item) => item.deletedAt)).toEqual([50, 50, undefined])
     expect(list[0].deletedAt).toBeUndefined()
 
-    const restored = restoreNotes(trashed, ['n1', 'n2'], ['Inbox', 'Projects'])
+    const restored = restoreNotes(trashed, ['n1', 'n2'], ['Work', 'Projects'])
     expect(restored[0]).toEqual(note)
-    expect(restored[1]).toEqual({ ...note, id: 'n2', folder: 'Inbox' })
+    expect(restored[1]).toEqual({ ...note, id: 'n2', folder: '' })
 
     const remaining = permanentlyDeleteNotes(trashed, ['n1', 'n2'])
     expect(remaining.map((item) => item.id)).toEqual(['n3'])

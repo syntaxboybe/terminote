@@ -291,6 +291,7 @@ describe('modal accessibility', () => {
 
   it('highlights first mnemonic letter and triggers topbar/list actions with Shift+letter', () => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Work']))
     render(<App />)
 
     expect(screen.getByRole('button', { name: 'List view' }).querySelector('.mnemonic-key')?.textContent).toBe('l')
@@ -304,7 +305,7 @@ describe('modal accessibility', () => {
     expect(screen.getByRole('button', { name: 'Show hidden sidebar menus' }).querySelector('.mnemonic-key')?.textContent).toBe('u')
     expect(screen.getByRole('button', { name: 'Add folder' }).querySelector('.mnemonic-key')?.textContent).toBe('d')
     expect(screen.getByRole('button', { name: 'Open changelog' }).querySelector('.mnemonic-key')?.textContent).toBe('r')
-    expect(screen.getByRole('button', { name: 'Open actions for Inbox' }).querySelector('.mnemonic-key')?.textContent).toBe('m')
+    expect(screen.getByRole('button', { name: 'Open actions for Work' }).querySelector('.mnemonic-key')?.textContent).toBe('m')
 
     // Shift+B switches to kanban board, Shift+L switches back to list
     fireEvent.keyDown(document, { key: 'B', shiftKey: true })
@@ -526,5 +527,31 @@ describe('modal accessibility', () => {
     expect(changelogRepoLink.rel).toContain('noopener')
 
     expect((await axe.run(document.body)).violations).toEqual([])
+  })
+
+  it('starts with no default folders and lets users create unfiled notes and delete any folder', async () => {
+    render(<App />)
+
+    expect(document.querySelectorAll('[data-folder-name]')).toHaveLength(0)
+    expect(screen.getByText('No folders yet. Use [dir] to create one.')).toBeTruthy()
+
+    // Creating a note works with zero folders (unfiled under All notes)
+    fireEvent.click(screen.getAllByRole('button', { name: 'New note' })[0])
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
+    await waitFor(() => {
+      const storedNotes = JSON.parse(localStorage.getItem('terminote.notes.v1') || '[]')
+      expect(storedNotes).toHaveLength(1)
+      expect(storedNotes[0].folder).toBe('')
+    })
+
+    // Even a user-created folder named "Inbox" can be hidden, renamed, or deleted
+    fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))
+    const folderInput = screen.getByRole('textbox', { name: 'New folder name' })
+    fireEvent.change(folderInput, { target: { value: 'Inbox' } })
+    fireEvent.keyDown(folderInput, { key: 'Enter' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions for Inbox' }))
+    expect(screen.getByRole('menuitem', { name: 'Rename folder' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Delete folder' })).toBeTruthy()
   })
 })

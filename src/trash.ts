@@ -14,7 +14,7 @@ export function restoreNote(notes: Note[], id: string, folders: string[]) {
   return notes.map((note) => {
     if (note.id !== id) return note
     const { deletedAt: _deletedAt, ...restored } = note
-    return { ...restored, folder: folders.includes(note.folder) ? note.folder : 'Inbox' }
+    return { ...restored, folder: note.folder && folders.includes(note.folder) ? note.folder : '' }
   })
 }
 
@@ -24,7 +24,7 @@ export function restoreNotes(notes: Note[], ids: Iterable<string>, folders: stri
   return notes.map((note) => {
     if (!idSet.has(note.id)) return note
     const { deletedAt: _deletedAt, ...restored } = note
-    return { ...restored, folder: folders.includes(note.folder) ? note.folder : 'Inbox' }
+    return { ...restored, folder: note.folder && folders.includes(note.folder) ? note.folder : '' }
   })
 }
 

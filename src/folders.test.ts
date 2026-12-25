@@ -31,12 +31,12 @@ describe('folder tree operations', () => {
     expect(folders).toEqual(original)
   })
 
-  it('deletes full subtree and moves every descendant note to Inbox', () => {
+  it('deletes full subtree and unfiles every descendant note so it stays in All notes', () => {
     const result = deleteFolderTree(['Projects', 'Projects/Research', 'Other'], [note('a', 'Projects'), note('b', 'Projects/Research'), note('c', 'Other')], 'Projects')
     expect(result.subtree).toEqual(['Projects', 'Projects/Research'])
     expect(result.movedNotes).toBe(2)
     expect(result.folders).toEqual(['Other'])
-    expect(result.notes.map(({ folder }) => folder)).toEqual(['Inbox', 'Inbox', 'Other'])
+    expect(result.notes.map(({ folder }) => folder)).toEqual(['', '', 'Other'])
   })
 
   it('includes descendant note paths even if folder registry is incomplete', () => {

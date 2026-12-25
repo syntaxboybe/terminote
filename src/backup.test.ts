@@ -23,8 +23,9 @@ describe('validateBackup', () => {
   it('accepts valid backup and adds missing folders referenced by notes', () => {
     expect(validateBackup(validBackup([note('one', { folder: 'Projects/Work' })]))).toMatchObject({ ok: true, folders: ['Inbox', 'Projects/Work'] })
   })
-  it('uses default folders when folder list and notes are empty', () => {
-    expect(validateBackup(validBackup([], { folders: [] }))).toMatchObject({ ok: true, folders: ['Inbox', 'Projects', 'Archive'], images: {} })
+  it('keeps folders empty when backup has no folders and accepts unfiled notes', () => {
+    expect(validateBackup(validBackup([], { folders: [] }))).toMatchObject({ ok: true, folders: [], images: {} })
+    expect(validateBackup(validBackup([note('unfiled', { folder: '' })], { folders: [] }))).toMatchObject({ ok: true, folders: [], images: {} })
   })
   it('validates optional images map and rejects invalid or SVG images', () => {
     const pngDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='

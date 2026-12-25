@@ -38,7 +38,7 @@ export function validateBackup(value: unknown): { ok: true; notes: Note[]; folde
     if (typeof note.id !== 'string' || !note.id.trim()) return { ok: false, error: `Note ${index + 1} needs a non-empty string ID.` }
     if (ids.has(note.id)) return { ok: false, error: `Duplicate note ID “${note.id}”.` }
     ids.add(note.id)
-    if (typeof note.title !== 'string' || typeof note.body !== 'string' || typeof note.folder !== 'string' || !note.folder.trim()) return { ok: false, error: `Note “${note.id}” needs string title, body, and folder fields.` }
+    if (typeof note.title !== 'string' || typeof note.body !== 'string' || typeof note.folder !== 'string') return { ok: false, error: `Note “${note.id}” needs string title, body, and folder fields.` }
     if (!Array.isArray(note.tags) || !note.tags.every((tag) => typeof tag === 'string')) return { ok: false, error: `Note “${note.id}” tags must be an array of strings.` }
     if (!noteStatuses.includes(note.status as NoteStatus)) return { ok: false, error: `Note “${note.id}” has unsupported status.` }
     if (typeof note.updatedAt !== 'number' || !Number.isFinite(note.updatedAt) || typeof note.createdAt !== 'number' || !Number.isFinite(note.createdAt)) return { ok: false, error: `Note “${note.id}” needs numeric createdAt and updatedAt values.` }
@@ -83,6 +83,6 @@ export function validateBackup(value: unknown): { ok: true; notes: Note[]; folde
     }
   }
   const folders = [...new Set((backup.folders as string[] | undefined) ?? [])]
-  for (const note of backup.notes as Note[]) if (!folders.includes(note.folder)) folders.push(note.folder)
-  return { ok: true, notes: backup.notes as Note[], folders: folders.length ? folders : ['Inbox', 'Projects', 'Archive'], images: validatedImages }
+  for (const note of backup.notes as Note[]) if (note.folder.trim() && !folders.includes(note.folder)) folders.push(note.folder)
+  return { ok: true, notes: backup.notes as Note[], folders, images: validatedImages }
 }
