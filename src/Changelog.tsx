@@ -19,7 +19,20 @@ export default function Changelog({ version }: ChangelogProps) {
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">
-          <h2>v{version} <span>Beta 4</span></h2>
+          <h2>v{version} <span>Beta 5</span></h2>
+          <time dateTime="2026-12-25">December 25, 2026</time>
+        </div>
+        <p>Fifth public beta of Terminote: Markdown-to-Slides presentation mode, fenced code blocks, hybrid real-time PWA updates, and MIT license.</p>
+        <ul>
+          <li>Added Markdown-to-Slides presentation mode ([present] toolbar button and Shift+V) with smart --- or #/## heading splitting, cover slide, overview grid (o), browser fullscreen (f), full keyboard/swipe navigation, and active theme/font/image/table support.</li>
+          <li>Added safe HTML-escaped fenced code block rendering (``` and ~~~) across both Markdown Preview and Slides.</li>
+          <li>Switched PWA service worker navigation to network-first with offline fallback and added hybrid real-time auto-updates (silent reload when idle/refocused after autosave, or [update] button while busy).</li>
+          <li>Published Terminote under the MIT License with root LICENSE file, manifest metadata, and README badge.</li>
+        </ul>
+      </article>
+      <article className="changelog-release">
+        <div className="changelog-release-heading">
+          <h2>v0.1.0-beta.4 <span>Beta 4</span></h2>
           <time dateTime="2026-12-25">December 25, 2026</time>
         </div>
         <p>Fourth public beta of Terminote: clean empty-by-default folder workspace, open-source repository integration, and viewport-safe tooltips.</p>

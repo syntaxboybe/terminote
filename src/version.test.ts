@@ -3,7 +3,7 @@ import { APP_VERSION, formatVersionChannel, parseLatestChangelogVersion } from '
 
 describe('changelog version parser', () => {
   it('derives APP_VERSION directly from CHANGELOG.md', () => {
-    expect(APP_VERSION).toBe('0.1.0-beta.4')
+    expect(APP_VERSION).toBe('0.1.0-beta.5')
   })
 
   it('extracts the latest release version from changelog headings', () => {

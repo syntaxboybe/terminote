@@ -2,6 +2,19 @@
 
 Notable changes to Terminote are documented here. Versions follow Semantic Versioning prerelease conventions.
 
+## [0.1.0-beta.5] - 2026-12-25
+
+Fifth public beta release introducing Markdown-to-Slides presentation mode, fenced code blocks, hybrid real-time PWA updates, and the MIT license.
+
+### Added
+- **Slides presentation mode (`[present]` / `Shift+V`):** turn any Markdown note into a fullscreen terminal slide deck with smart fence-aware splitting (`---` dividers when present, or automatic `#`/`##` heading splits with a note-title cover slide), overview grid (`o`), browser fullscreen (`f`), keyboard & touch-swipe navigation (`←`/`→`/`↑`/`↓`/`Space`/`h`/`j`/`k`/`l`/`Home`/`End`/`Esc`), progress bar, and full theme, font, local image, and read-only dynamic table support.
+- **Safe fenced code blocks:** renders ` ``` ` and `~~~` code blocks inside escaped `<pre class="md-code-block"><code>` elements across both Markdown Preview and Slides.
+- **Hybrid real-time PWA auto-updates:** polls for new deployments every 60s, on tab refocus, and on reconnect; activates and reloads silently once autosaved and idle/refocused, or shows a non-disruptive `[update]` topbar button while actively editing, in a modal, or presenting.
+- **MIT License:** added root `LICENSE` (`Copyright (c) 2026 syntaxboybe`), `"license": "MIT"` in `package.json`/`package-lock.json`, and license badge/section in `README.md`.
+
+### Fixed
+- **Fresh deployments on reload:** switched PWA service worker navigation to network-first (`cache: 'no-cache'`) with offline cache fallback and `updateViaCache: 'none'` so new GitHub Pages deploys load without getting stuck on stale cached HTML.
+
 ## [0.1.0-beta.4] - 2026-12-25
 
 Fourth public beta release focused on a clean empty-by-default folder workspace, open-source repository integration, and viewport-safe tooltips.
