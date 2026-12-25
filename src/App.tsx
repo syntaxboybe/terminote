@@ -16,6 +16,7 @@ import Changelog from './Changelog'
 import EditorPane from './EditorPane'
 import type { EditorPaneHandle } from './EditorPane'
 import FloatingTooltip from './FloatingTooltip'
+import CustomCaret from './CustomCaret'
 import SlideDeck from './SlideDeck'
 import type { TableStyle } from './markdownTables'
 import {
@@ -2155,6 +2156,7 @@ function App() {
         )
       })()}
       <FloatingTooltip />
+      <CustomCaret />
     </main>
   )
 }
