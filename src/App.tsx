@@ -33,6 +33,8 @@ import {
 } from './paneTree'
 import type { PaneKind, PaneLeaf, PaneNode, SplitDirection } from './paneTree'
 import { APP_VERSION } from './version'
+import { createPwaUpdateMonitor } from './pwaUpdate'
+import type { PwaUpdateMonitor } from './pwaUpdate'
 import { FONT_PRESETS, loadFontPreference, resolveFontStack, sanitizeCustomFontName, saveFontPreference } from './fonts'
 import type { FontPreference } from './fonts'
 import { fileToStoredImage, listAllImages, pruneUnusedImages, putImages } from './imageStore'
@@ -177,12 +179,36 @@ function App() {
   const [bulkState, setBulkState] = useState<{ scope: string; active: boolean; ids: string[] }>({ scope: 'All notes', active: false, ids: [] })
   const [keybindHelp, setKeybindHelp] = useState(false)
   const [changelogOpen, setChangelogOpen] = useState(false)
+  const [updateReady, setUpdateReady] = useState(false)
   const [vimMode, setVimMode] = useState<'normal' | 'insert'>('normal')
   const searchInputRef = useRef<HTMLInputElement>(null)
   const editorHandlesRef = useRef<Map<string, EditorPaneHandle>>(new Map())
+  const updateMonitorRef = useRef<PwaUpdateMonitor | null>(null)
+  const isSafeToAutoUpdateRef = useRef(false)
+  const isSafeToAutoUpdate = saveState === 'saved' && !confirmation && !renameTarget && !newFolderOpen && !keybindHelp
   const registerEditorHandle = useCallback((paneId: string, handle: EditorPaneHandle | null) => {
     if (handle) editorHandlesRef.current.set(paneId, handle)
     else editorHandlesRef.current.delete(paneId)
+  }, [])
+
+  useEffect(() => {
+    isSafeToAutoUpdateRef.current = isSafeToAutoUpdate
+    if (isSafeToAutoUpdate) updateMonitorRef.current?.checkAutoApply()
+  }, [isSafeToAutoUpdate])
+
+  useEffect(() => {
+    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+    const monitor = createPwaUpdateMonitor({
+      baseUrl: import.meta.env.BASE_URL,
+      isSafeToAutoApply: () => isSafeToAutoUpdateRef.current,
+      onUpdateReady: setUpdateReady,
+    })
+    updateMonitorRef.current = monitor
+    void monitor.start()
+    return () => {
+      monitor.stop()
+      updateMonitorRef.current = null
+    }
   }, [])
 
   useEffect(() => {
@@ -1935,6 +1961,7 @@ function App() {
         <div className="brand"><img className="brand-logo" src={`${import.meta.env.BASE_URL}terminote-logo.png`} alt="" /><span>terminote</span></div>
         <label className="search"><span aria-hidden="true">⌕</span><input aria-label="Search notes" ref={searchInputRef} onFocus={() => setVimMode('insert')} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search notes & folders" />{query ? <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}>[clear]</button> : <kbd>[ctrl k]</kbd>}</label>
         <div className="top-actions">
+          {updateReady && <button type="button" className="update-ready-button" data-tooltip="New version ready — click to reload" aria-label="Apply available update" onClick={() => updateMonitorRef.current?.applyUpdate()}>[update]</button>}
           <button className="text-button pane-focus-button" data-tooltip={`Focus: ${paneFocus} (Shift+F)`} aria-label={`Focus ${paneFocus} pane`} onClick={cyclePaneFocus}>{renderMnemonicLabel('focus')}</button><button className={`text-button vim-mode-button ${vimMode}`} data-tooltip={`Vim mode: ${vimMode} (Shift+M)`} aria-label={`Switch to ${vimMode === 'normal' ? 'insert' : 'normal'} mode`} onClick={() => setVimMode((mode) => mode === 'normal' ? 'insert' : 'normal')}>{renderMnemonicLabel(`mode: ${vimMode}`)}</button>
           <div className="workspace-menu-wrap"><button className={`text-button workspace-menu-trigger ${activeZoomedLeaf ? 'active' : ''}`} data-tooltip={activeZoomedLeaf ? 'Workspace panes · zoomed (Shift+W)' : 'Workspace panes (Shift+W)'} aria-label="Workspace panes" aria-expanded={workspaceMenuOpen} onClick={() => { setThemeMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setWorkspaceMenuOpen((open) => !open) }}>{renderMnemonicLabel(activeZoomedLeaf ? 'workspace*' : 'workspace')}</button>{workspaceMenuOpen && <div className="action-menu workspace-menu" role="menu" aria-label="Workspace panes">{workspaceMenuItems.map((item, index) => <button key={item.key} role="menuitem" className={item.danger ? 'danger' : undefined} aria-label={item.ariaLabel} disabled={item.disabled} onClick={item.onSelect}><span>{item.label}</span><kbd>{index + 1}</kbd></button>)}</div>}</div>
           <button className="text-button help-button" data-tooltip="Keyboard shortcuts (Shift+H)" aria-label="Keyboard shortcuts" onClick={() => setKeybindHelp(true)}>{renderMnemonicLabel('help')}</button>

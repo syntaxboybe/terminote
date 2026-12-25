@@ -16,9 +16,11 @@ describe('PWA shell', () => {
       delete: async () => true,
       match: cache.match,
     }
+    let skipWaitingCalled = false
     const serviceWorker = {
       location: { origin: 'https://example.test' },
       clients: { claim: async () => undefined },
+      skipWaiting: () => { skipWaitingCalled = true },
       addEventListener: (name: string, callback: (event: any) => void) => { listeners[name] = callback },
     }
     const fetchCalls: Array<{ input: unknown; init: unknown }> = []
@@ -32,6 +34,13 @@ describe('PWA shell', () => {
     listeners.install({ waitUntil: (promise: Promise<unknown>) => { installPromise = promise } })
     await installPromise
     expect([...cached]).toEqual(['/terminote/index.html', '/terminote/assets/app.js', '/terminote/manifest.webmanifest'])
+    expect(skipWaitingCalled).toBe(false)
+
+    // Explicit SKIP_WAITING message activates waiting worker on demand
+    listeners.message({ data: { type: 'OTHER' } })
+    expect(skipWaitingCalled).toBe(false)
+    listeners.message({ data: { type: 'SKIP_WAITING' } })
+    expect(skipWaitingCalled).toBe(true)
 
     // Online navigation returns fresh network response and bypasses stale HTTP cache
     let onlineResponse: unknown
@@ -59,7 +68,6 @@ describe('PWA shell', () => {
       respondWith: (promise: Promise<unknown>) => { offlineResponse = promise },
     })
     await expect(offlineResponse).resolves.toBe('cached-index')
-    expect(script).not.toContain('skipWaiting')
     expect(script).not.toContain('location.reload')
   })
 })
