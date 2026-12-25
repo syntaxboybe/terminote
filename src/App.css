@@ -55,7 +55,7 @@ body.is-touch-dragging, body.is-touch-dragging * { user-select: none !important;
 .nav-item[draggable="true"]:active, .note-card[draggable="true"]:active { cursor: grabbing; opacity: .55; }
 .nav-item b { margin-left: auto; color: #526253; font-size: 10px; font-weight: 400; }
 .nav-item.selected b { color: var(--green-dim); }
-.sidebar-section { margin-top: 27px; }.empty-folders { margin: 8px 10px; color: var(--muted); font-size: 10px; }
+.sidebar-section { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin-top: 27px; }.empty-folders { margin: 8px 10px; color: var(--muted); font-size: 10px; }.empty-folders-cta { margin: auto; padding: 24px 12px; color: var(--muted); font-size: 11px; text-align: center; }.empty-folders-cta p { margin: 0 0 10px; }.empty-folders-cta button { padding: 6px 8px; }
 .sidebar-section > .folder-heading { display: flex; justify-content: space-between; align-items: center; padding: 0 10px 8px; color: #536453; font-size: 10px; font-weight: 700; letter-spacing: .08em; }.folder-tools { display: flex; align-items: center; gap: 5px; }.hidden-toggle.active { color: var(--green); }
 
 .mini-button, .icon-button { padding: 3px 4px; border: 0; border-radius: 2px; background: transparent; color: var(--muted); font-size: 10px; font-weight: 400; letter-spacing: 0; line-height: 1; white-space: nowrap; }

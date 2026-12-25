@@ -533,7 +533,9 @@ describe('modal accessibility', () => {
     render(<App />)
 
     expect(document.querySelectorAll('[data-folder-name]')).toHaveLength(0)
-    expect(screen.getByText('No folders yet. Use [dir] to create one.')).toBeTruthy()
+    expect(screen.getByText('No folders yet.')).toBeTruthy()
+    const addNewFolderBtn = screen.getByRole('button', { name: 'Add new folder' })
+    expect(addNewFolderBtn.textContent).toBe('[add new folder]')
 
     // Creating a note works with zero folders (unfiled under All notes)
     fireEvent.click(screen.getAllByRole('button', { name: 'New note' })[0])
@@ -544,12 +546,13 @@ describe('modal accessibility', () => {
       expect(storedNotes[0].folder).toBe('')
     })
 
-    // Even a user-created folder named "Inbox" can be hidden, renamed, or deleted
-    fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))
+    // Fresh empty-state shortcut opens Create folder modal; even "Inbox" can be renamed or deleted
+    fireEvent.click(addNewFolderBtn)
     const folderInput = screen.getByRole('textbox', { name: 'New folder name' })
     fireEvent.change(folderInput, { target: { value: 'Inbox' } })
     fireEvent.keyDown(folderInput, { key: 'Enter' })
 
+    expect(screen.queryByRole('button', { name: 'Add new folder' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Open actions for Inbox' }))
     expect(screen.getByRole('menuitem', { name: 'Rename folder' })).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Delete folder' })).toBeTruthy()
