@@ -15,6 +15,7 @@ export type RenderMarkdownOptions = {
 }
 
 const STANDALONE_IMAGE_PATTERN = /^\s*!\[([^\]]*)\]\(([^)\s]+)\)\s*$/
+const CODE_FENCE_OPEN_PATTERN = /^\s*(`{3,}|~{3,})\s*([a-zA-Z0-9_-]*)\s*$/
 
 function escapeHtml(text: string) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -152,6 +153,33 @@ export function renderMarkdown(body: string, options?: RenderMarkdownOptions): R
   let tableCount = 0
 
   for (let index = 0; index < lines.length; ) {
+    const fenceOpen = lines[index].match(CODE_FENCE_OPEN_PATTERN)
+    if (fenceOpen) {
+      const marker = fenceOpen[1]
+      const fenceChar = marker[0]
+      const fenceLen = marker.length
+      const lang = fenceOpen[2] || undefined
+      const codeLines: string[] = []
+      let endIndex = index + 1
+      while (endIndex < lines.length) {
+        const candidate = lines[endIndex]
+        const closeMatch = candidate.match(/^\s*(`{3,}|~{3,})\s*$/)
+        if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+          endIndex += 1
+          break
+        }
+        codeLines.push(candidate)
+        endIndex += 1
+      }
+      nodes.push(
+        <pre key={`code-${index}`} className="md-code-block" data-lang={lang}>
+          <code>{codeLines.join('\n')}</code>
+        </pre>,
+      )
+      index = endIndex
+      continue
+    }
+
     const parsedTable = parseTableAt(lines, index)
     if (parsedTable) {
       const tableKey = `table-${tableCount++}`
