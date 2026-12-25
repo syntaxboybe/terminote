@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createServiceWorker } from './pwa'
 
 describe('PWA shell', () => {
-  it('caches app shell under base path and serves cached navigation offline', async () => {
+  it('uses network-first for online navigation and falls back to cached shell offline or on server error', async () => {
     const script = createServiceWorker('/terminote/', ['index.html', 'assets/app.js', 'manifest.webmanifest'], 'v1')
     const listeners: Record<string, (event: any) => void> = {}
     const cached = new Set<string>()
@@ -21,20 +21,45 @@ describe('PWA shell', () => {
       clients: { claim: async () => undefined },
       addEventListener: (name: string, callback: (event: any) => void) => { listeners[name] = callback },
     }
-    new Function('self', 'caches', 'fetch', 'URL', script)(serviceWorker, cacheApi, async () => { throw new Error('offline') }, URL)
+    const fetchCalls: Array<{ input: unknown; init: unknown }> = []
+    let nextFetch: () => Promise<unknown> = async () => ({ ok: true, body: 'fresh-index' })
+    const fakeFetch = async (input: unknown, init?: unknown) => {
+      fetchCalls.push({ input, init })
+      return nextFetch()
+    }
+    new Function('self', 'caches', 'fetch', 'URL', script)(serviceWorker, cacheApi, fakeFetch, URL)
     let installPromise: Promise<unknown> | undefined
     listeners.install({ waitUntil: (promise: Promise<unknown>) => { installPromise = promise } })
     await installPromise
     expect([...cached]).toEqual(['/terminote/index.html', '/terminote/assets/app.js', '/terminote/manifest.webmanifest'])
 
-    let response: unknown
+    // Online navigation returns fresh network response and bypasses stale HTTP cache
+    let onlineResponse: unknown
     listeners.fetch({
       request: { method: 'GET', url: 'https://example.test/terminote/', mode: 'navigate' },
-      respondWith: (promise: Promise<unknown>) => { response = promise },
+      respondWith: (promise: Promise<unknown>) => { onlineResponse = promise },
     })
-    await expect(response).resolves.toBe('cached-index')
+    await expect(onlineResponse).resolves.toEqual({ ok: true, body: 'fresh-index' })
+    expect(fetchCalls[0]).toEqual({ input: 'https://example.test/terminote/', init: { cache: 'no-cache' } })
+
+    // Server error falls back to cached shell
+    nextFetch = async () => ({ ok: false, status: 503 })
+    let errorResponse: unknown
+    listeners.fetch({
+      request: { method: 'GET', url: 'https://example.test/terminote/', mode: 'navigate' },
+      respondWith: (promise: Promise<unknown>) => { errorResponse = promise },
+    })
+    await expect(errorResponse).resolves.toBe('cached-index')
+
+    // Offline navigation falls back to cached shell
+    nextFetch = async () => { throw new Error('offline') }
+    let offlineResponse: unknown
+    listeners.fetch({
+      request: { method: 'GET', url: 'https://example.test/terminote/', mode: 'navigate' },
+      respondWith: (promise: Promise<unknown>) => { offlineResponse = promise },
+    })
+    await expect(offlineResponse).resolves.toBe('cached-index')
     expect(script).not.toContain('skipWaiting')
     expect(script).not.toContain('location.reload')
   })
-
 })

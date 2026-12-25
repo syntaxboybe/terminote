@@ -18,7 +18,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(BASE_PATH)) return;
   if (request.mode === 'navigate') {
-    event.respondWith(caches.match(BASE_PATH + 'index.html').then((cached) => cached || fetch(request)));
+    event.respondWith(
+      fetch(request.url, { cache: 'no-cache' })
+        .then((response) => (response && response.ok ? response : caches.match(BASE_PATH + 'index.html').then((cached) => cached || response)))
+        .catch(() => caches.match(BASE_PATH + 'index.html')),
+    );
     return;
   }
   event.respondWith(caches.match(url.href).then((cached) => cached || fetch(request)));
