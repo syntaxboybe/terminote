@@ -1,5 +1,6 @@
 export type PaneKind = 'sidebar' | 'list' | 'editor'
 export type SplitDirection = 'row' | 'column'
+export type PaneDirection = 'left' | 'right' | 'up' | 'down'
 
 export type PaneLeaf = {
   type: 'leaf'
@@ -58,6 +59,92 @@ export function findLeaf(node: PaneNode, paneId: string): PaneLeaf | null {
 export function findFirstLeafByKind(node: PaneNode, kind: PaneKind): PaneLeaf | null {
   if (node.type === 'leaf') return node.kind === kind ? node : null
   return findFirstLeafByKind(node.first, kind) ?? findFirstLeafByKind(node.second, kind)
+}
+
+type LeafRect = {
+  leaf: PaneLeaf
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+function collectLeafRects(node: PaneNode, x1 = 0, y1 = 0, x2 = 1, y2 = 1): LeafRect[] {
+  if (node.type === 'leaf') return [{ leaf: node, x1, y1, x2, y2 }]
+  if (node.direction === 'row') {
+    const splitX = x1 + (x2 - x1) * node.ratio
+    return [
+      ...collectLeafRects(node.first, x1, y1, splitX, y2),
+      ...collectLeafRects(node.second, splitX, y1, x2, y2),
+    ]
+  }
+  const splitY = y1 + (y2 - y1) * node.ratio
+  return [
+    ...collectLeafRects(node.first, x1, y1, x2, splitY),
+    ...collectLeafRects(node.second, x1, splitY, x2, y2),
+  ]
+}
+
+export function findNeighborPane(
+  tree: PaneNode,
+  paneId: string,
+  direction: PaneDirection,
+): PaneLeaf | null {
+  const rects = collectLeafRects(tree)
+  const source = rects.find((item) => item.leaf.id === paneId)
+  if (!source) return null
+
+  const eps = 1e-6
+  const srcCx = (source.x1 + source.x2) / 2
+  const srcCy = (source.y1 + source.y2) / 2
+
+  let best: { leaf: PaneLeaf; primaryGap: number; crossDist: number; topLeft: number } | null = null
+
+  for (const cand of rects) {
+    if (cand.leaf.id === paneId) continue
+    let primaryGap = -1
+    let overlap = 0
+    let crossDist = 0
+    let topLeft = 0
+
+    if (direction === 'down') {
+      primaryGap = cand.y1 - source.y2
+      overlap = Math.min(source.x2, cand.x2) - Math.max(source.x1, cand.x1)
+      crossDist = Math.abs((cand.x1 + cand.x2) / 2 - srcCx)
+      topLeft = cand.x1
+    } else if (direction === 'up') {
+      primaryGap = source.y1 - cand.y2
+      overlap = Math.min(source.x2, cand.x2) - Math.max(source.x1, cand.x1)
+      crossDist = Math.abs((cand.x1 + cand.x2) / 2 - srcCx)
+      topLeft = cand.x1
+    } else if (direction === 'right') {
+      primaryGap = cand.x1 - source.x2
+      overlap = Math.min(source.y2, cand.y2) - Math.max(source.y1, cand.y1)
+      crossDist = Math.abs((cand.y1 + cand.y2) / 2 - srcCy)
+      topLeft = cand.y1
+    } else {
+      primaryGap = source.x1 - cand.x2
+      overlap = Math.min(source.y2, cand.y2) - Math.max(source.y1, cand.y1)
+      crossDist = Math.abs((cand.y1 + cand.y2) / 2 - srcCy)
+      topLeft = cand.y1
+    }
+
+    if (primaryGap < -eps || overlap <= eps) continue
+    const gap = Math.max(0, primaryGap)
+
+    const isBetter = !best
+      || gap < best.primaryGap - eps
+      || (Math.abs(gap - best.primaryGap) <= eps && (
+        crossDist < best.crossDist - eps
+        || (Math.abs(crossDist - best.crossDist) <= eps && topLeft < best.topLeft - eps)
+      ))
+
+    if (isBetter) {
+      best = { leaf: cand.leaf, primaryGap: gap, crossDist, topLeft }
+    }
+  }
+
+  return best?.leaf ?? null
 }
 
 export function hasPaneKind(node: PaneNode, kind: PaneKind): boolean {

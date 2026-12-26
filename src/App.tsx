@@ -24,6 +24,7 @@ import {
   createDefaultPaneTree,
   findFirstLeafByKind,
   findLeaf,
+  findNeighborPane,
   hasPaneKind,
   listLeaves,
   loadPaneTree,
@@ -1019,9 +1020,9 @@ function App() {
           const parent = folderFilter.slice(0, folderFilter.lastIndexOf('/'))
           setFolderFilter(parent)
           focusSidebarItem(parent)
-        } else {
-          const currentIndex = paneLeaves.findIndex((leaf) => leaf.id === activeFocusedPaneId)
-          if (currentIndex > 0) focusPaneById(paneLeaves[currentIndex - 1].id)
+        } else if (!activeZoomedLeaf) {
+          const nextLeaf = findNeighborPane(paneTree, activeFocusedPaneId, 'left')
+          if (nextLeaf) focusPaneById(nextLeaf.id)
         }
         return
       }
@@ -1029,16 +1030,26 @@ function App() {
         event.preventDefault()
         if (hasChildren && !isExpanded) {
           toggleFolderExpanded(folderFilter)
-        } else {
-          const currentIndex = paneLeaves.findIndex((leaf) => leaf.id === activeFocusedPaneId)
-          const nextLeaf = paneLeaves[Math.min(paneLeaves.length - 1, currentIndex + 1)]
-          if (nextLeaf && nextLeaf.id !== activeFocusedPaneId) focusPaneById(nextLeaf.id)
+        } else if (!activeZoomedLeaf) {
+          const nextLeaf = findNeighborPane(paneTree, activeFocusedPaneId, 'right')
+          if (nextLeaf) focusPaneById(nextLeaf.id)
         }
         return
       }
     }
     if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {
       event.preventDefault()
+      if (paneFocus === 'editor') {
+        if (!activeZoomedLeaf) {
+          const nextLeaf = findNeighborPane(
+            paneTree,
+            activeFocusedPaneId,
+            key === 'j' || key === 'ArrowDown' ? 'down' : 'up',
+          )
+          if (nextLeaf) focusPaneById(nextLeaf.id)
+        }
+        return
+      }
       const direction = key === 'j' || key === 'ArrowDown' ? 1 : -1
       if (!filteredNotes.length) return
       const current = filteredNotes.findIndex((note) => note.id === selectedId)
@@ -1091,10 +1102,14 @@ function App() {
     }
     if (key === 'h' || key === 'l' || key === 'ArrowLeft' || key === 'ArrowRight') {
       event.preventDefault()
-      const currentIndex = paneLeaves.findIndex((leaf) => leaf.id === activeFocusedPaneId)
-      const movingLeft = key === 'h' || key === 'ArrowLeft'
-      const nextLeaf = paneLeaves[Math.max(0, Math.min(paneLeaves.length - 1, currentIndex + (movingLeft ? -1 : 1)))]
-      if (nextLeaf) focusPaneById(nextLeaf.id)
+      if (!activeZoomedLeaf) {
+        const nextLeaf = findNeighborPane(
+          paneTree,
+          activeFocusedPaneId,
+          key === 'h' || key === 'ArrowLeft' ? 'left' : 'right',
+        )
+        if (nextLeaf) focusPaneById(nextLeaf.id)
+      }
       return
     }
   }
@@ -1120,8 +1135,8 @@ function App() {
             ? paneElement?.querySelector<HTMLElement>(`[data-nav-item="${folderFilter}"]`)
             : paneElement?.querySelector<HTMLElement>(`[data-folder-name="${CSS.escape(folderFilter)}"]`)) || paneElement?.querySelector<HTMLElement>('.nav-item')
         : leaf.kind === 'list'
-          ? paneElement?.querySelector<HTMLElement>('.note-card')
-          : paneElement?.querySelector<HTMLElement>('.body-input, .title-input')
+          ? (selectedId ? paneElement?.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(selectedId)}"]`) : null) || paneElement?.querySelector<HTMLElement>('.note-card')
+          : paneElement
       ;(target || paneElement)?.focus()
       ;(target || paneElement)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }, 0)
@@ -2148,7 +2163,7 @@ function App() {
       )}
       {confirmation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmation(null) }}><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-copy"><p className="modal-eyebrow">confirmation required</p><h2 id="confirm-title">{confirmation.title}</h2><p>{confirmation.message}</p></div><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setConfirmation(null)}><span>[cancel]</span><kbd>n</kbd></button><button className="modal-confirm" aria-label={confirmation.confirmLabel} onClick={() => { confirmation.onConfirm(); setConfirmation(null) }}><span>{`[${confirmation.confirmLabel.toLowerCase()}]`}</span><kbd>y</kbd></button></div></section></div>}
       {renameTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRenameTarget(null) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="rename-title">Rename folder</h2><p>{renameTarget.includes('/') ? `Choose a new name inside ${renameTarget.slice(0, renameTarget.lastIndexOf('/'))}.` : 'Choose a new name for this folder.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitRename() } if (event.key === 'Escape') setRenameTarget(null) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setRenameTarget(null)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label="Rename folder" onClick={submitRename}><span>[rename folder]</span><kbd>enter</kbd></button></div></section></div>}
-      {keybindHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeybindHelp(false) }}><section className="keybind-modal" role="dialog" aria-modal="true" aria-labelledby="keybind-title" onKeyDown={(event) => { if (event.key === 'Escape') setKeybindHelp(false) }}><div className="modal-copy"><p className="modal-eyebrow">terminal workflow</p><h2 id="keybind-title">Keyboard shortcuts</h2><p>Shortcuts are case-insensitive. Press lowercase keys; Shift is not required. Normal mode controls panes, Insert mode lets you type.</p></div><div className="keybind-list"><span><kbd>Esc</kbd></span><span>Enter Normal mode</span><span><kbd>i</kbd> or <kbd>I</kbd> / click editor</span><span>Enter Insert mode</span><span><kbd>h</kbd> / <kbd>←</kbd> · <kbd>l</kbd> / <kbd>→</kbd></span><span>Focus previous / next pane or modal action</span><span><kbd>|</kbd> or <kbd>\</kbd> · <kbd>-</kbd></span><span>Split focused pane right / down</span><span><kbd>z</kbd> · <kbd>q</kbd></span><span>Zoom focused pane / close focused pane</span><span><kbd>[</kbd> / <kbd>]</kbd> · <kbd>Shift ←</kbd> / <kbd>Shift →</kbd></span><span>Shrink / grow focused pane</span><span><kbd>=</kbd></span><span>Reset pane layout</span><span><kbd>j</kbd> / <kbd>↓</kbd> · <kbd>k</kbd> / <kbd>↑</kbd></span><span>Move down / up through notes or folders</span><span><kbd>Enter</kbd> / <kbd>e</kbd></span><span>Edit selected note</span><span><kbd>p</kbd> or <kbd>P</kbd></span><span>Preview selected note</span><span><kbd>Shift V</kbd></span><span>Present current note as slides</span><span><kbd>Shift E</kbd></span><span>Present folder notes as slides (or Empty Trash in Trash)</span><span><kbd>Shift S</kbd></span><span>Focus note status (use ← / → to change)</span><span><kbd>n</kbd> or <kbd>N</kbd></span><span>New note</span><span><kbd>d</kbd> or <kbd>D</kbd></span><span>Delete selected note(s) or focused folder</span><span><kbd>x</kbd> / <kbd>Space</kbd></span><span>Toggle note in bulk selection (note list)</span><span><kbd>m</kbd></span><span>Open / close folder actions menu</span><span><kbd>a</kbd> / <kbd>s</kbd> / <kbd>r</kbd> / <kbd>v</kbd> / <kbd>.</kbd></span><span>Folder: new / sub-folder / rename / hide / toggle hidden</span><span><kbd>y</kbd> / <kbd>n</kbd></span><span>Confirm / cancel in confirmation dialog</span><span><kbd>/</kbd> or <kbd>Ctrl K</kbd></span><span>Focus search</span><span><kbd>Shift + highlighted letter</kbd></span><span>Trigger topbar, sidebar &amp; list buttons (F/M/W/H/P/O/I/N/A/T/U/D/R/E/C/L/B)</span><span><kbd>?</kbd> or <kbd>Shift H</kbd></span><span>Show this help</span></div><div className="modal-actions"><button className="modal-confirm" aria-label="Close" onClick={() => setKeybindHelp(false)}><span>[close]</span><kbd>esc</kbd></button></div></section></div>}
+      {keybindHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeybindHelp(false) }}><section className="keybind-modal" role="dialog" aria-modal="true" aria-labelledby="keybind-title" onKeyDown={(event) => { if (event.key === 'Escape') setKeybindHelp(false) }}><div className="modal-copy"><p className="modal-eyebrow">terminal workflow</p><h2 id="keybind-title">Keyboard shortcuts</h2><p>Shortcuts are case-insensitive. Press lowercase keys; Shift is not required. Normal mode controls panes, Insert mode lets you type.</p></div><div className="keybind-list"><span><kbd>Esc</kbd></span><span>Enter Normal mode</span><span><kbd>i</kbd> or <kbd>I</kbd> / click editor</span><span>Enter Insert mode</span><span><kbd>h</kbd> / <kbd>←</kbd> · <kbd>l</kbd> / <kbd>→</kbd></span><span>Focus previous / next pane or modal action</span><span><kbd>|</kbd> or <kbd>\</kbd> · <kbd>-</kbd></span><span>Split focused pane right / down</span><span><kbd>z</kbd> · <kbd>q</kbd></span><span>Zoom focused pane / close focused pane</span><span><kbd>[</kbd> / <kbd>]</kbd> · <kbd>Shift ←</kbd> / <kbd>Shift →</kbd></span><span>Shrink / grow focused pane</span><span><kbd>=</kbd></span><span>Reset pane layout</span><span><kbd>j</kbd> / <kbd>↓</kbd> · <kbd>k</kbd> / <kbd>↑</kbd></span><span>Move down / up through notes, folders, or split panes</span><span><kbd>Enter</kbd> / <kbd>e</kbd></span><span>Edit selected note</span><span><kbd>p</kbd> or <kbd>P</kbd></span><span>Preview selected note</span><span><kbd>Shift V</kbd></span><span>Present current note as slides</span><span><kbd>Shift E</kbd></span><span>Present folder notes as slides (or Empty Trash in Trash)</span><span><kbd>Shift S</kbd></span><span>Focus note status (use ← / → to change)</span><span><kbd>n</kbd> or <kbd>N</kbd></span><span>New note</span><span><kbd>d</kbd> or <kbd>D</kbd></span><span>Delete selected note(s) or focused folder</span><span><kbd>x</kbd> / <kbd>Space</kbd></span><span>Toggle note in bulk selection (note list)</span><span><kbd>m</kbd></span><span>Open / close folder actions menu</span><span><kbd>a</kbd> / <kbd>s</kbd> / <kbd>r</kbd> / <kbd>v</kbd> / <kbd>.</kbd></span><span>Folder: new / sub-folder / rename / hide / toggle hidden</span><span><kbd>y</kbd> / <kbd>n</kbd></span><span>Confirm / cancel in confirmation dialog</span><span><kbd>/</kbd> or <kbd>Ctrl K</kbd></span><span>Focus search</span><span><kbd>Shift + highlighted letter</kbd></span><span>Trigger topbar, sidebar &amp; list buttons (F/M/W/H/P/O/I/N/A/T/U/D/R/E/C/L/B)</span><span><kbd>?</kbd> or <kbd>Shift H</kbd></span><span>Show this help</span></div><div className="modal-actions"><button className="modal-confirm" aria-label="Close" onClick={() => setKeybindHelp(false)}><span>[close]</span><kbd>esc</kbd></button></div></section></div>}
       {newFolderOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setNewFolderOpen(false) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="new-folder-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="new-folder-title">{newFolderParent ? 'Create sub-folder' : 'Create folder'}</h2><p>{newFolderParent ? `New folder inside ${newFolderParent}.` : 'Give your new folder a clear name.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={newFolderValue} placeholder="e.g. Research" onChange={(event) => setNewFolderValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') submitNewFolder(); if (event.key === 'Escape') setNewFolderOpen(false) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setNewFolderOpen(false)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label={newFolderParent ? 'Create sub-folder' : 'Create folder'} onClick={submitNewFolder}><span>{newFolderParent ? '[create sub-folder]' : '[create folder]'}</span><kbd>enter</kbd></button></div></section></div>}
       {presentingState && (() => {
         const deckNotes = presentingState.noteIds

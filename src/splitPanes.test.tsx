@@ -201,4 +201,55 @@ describe('split panes workspace', () => {
     fireEvent.click(lastCloseBtn)
     expect(document.querySelectorAll('[data-pane="editor"]')).toHaveLength(1)
   })
+
+  it('moves focus between top and bottom split editor panes with ArrowDown/ArrowUp (and j/k) without trapping focus in title input', async () => {
+    render(<App />)
+
+    // Split the editor pane vertically (top editor + bottom editor)
+    const firstEditor = document.querySelector<HTMLElement>('[data-pane="editor"]')!
+    fireEvent.mouseDown(firstEditor)
+    fireEvent.keyDown(document, { key: '-' })
+
+    const getEditorFrames = () => [...document.querySelectorAll<HTMLElement>('.pane-frame-editor')]
+    expect(getEditorFrames()).toHaveLength(2)
+
+    // Move focus left from bottom editor directly to [notes] list pane
+    fireEvent.keyDown(document, { key: 'ArrowLeft' })
+    await new Promise((resolve) => window.setTimeout(resolve, 10))
+    expect(document.querySelector('.pane-frame-list')?.className).toContain('pane-focused')
+
+    // Move right from [notes] into top editor pane; wait for async focus effect
+    fireEvent.keyDown(document, { key: 'ArrowRight' })
+    await new Promise((resolve) => window.setTimeout(resolve, 10))
+    expect(getEditorFrames()[0].className).toContain('pane-focused')
+    // Navigating into an editor pane in Normal mode must NOT trap focus inside the title input
+    expect(document.activeElement?.tagName).not.toBe('INPUT')
+    expect(document.activeElement?.tagName).not.toBe('TEXTAREA')
+
+    // ArrowDown from top editor moves focus to bottom editor
+    fireEvent.keyDown(document.activeElement || document, { key: 'ArrowDown' })
+    await new Promise((resolve) => window.setTimeout(resolve, 10))
+    expect(getEditorFrames()[1].className).toContain('pane-focused')
+    expect(getEditorFrames()[0].className).not.toContain('pane-focused')
+
+    // ArrowUp from bottom editor moves focus back to top editor
+    fireEvent.keyDown(document.activeElement || document, { key: 'ArrowUp' })
+    await new Promise((resolve) => window.setTimeout(resolve, 10))
+    expect(getEditorFrames()[0].className).toContain('pane-focused')
+    expect(getEditorFrames()[1].className).not.toContain('pane-focused')
+
+    // j / k also move down / up between split editor panes
+    fireEvent.keyDown(document.activeElement || document, { key: 'j' })
+    await new Promise((resolve) => window.setTimeout(resolve, 10))
+    expect(getEditorFrames()[1].className).toContain('pane-focused')
+
+    fireEvent.keyDown(document.activeElement || document, { key: 'k' })
+    await new Promise((resolve) => window.setTimeout(resolve, 10))
+    expect(getEditorFrames()[0].className).toContain('pane-focused')
+
+    // ArrowRight on top editor does NOT falsely jump to bottom editor (nothing is to the right)
+    fireEvent.keyDown(document.activeElement || document, { key: 'ArrowRight' })
+    await new Promise((resolve) => window.setTimeout(resolve, 10))
+    expect(getEditorFrames()[0].className).toContain('pane-focused')
+  })
 })

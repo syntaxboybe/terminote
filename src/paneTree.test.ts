@@ -4,6 +4,7 @@ import {
   createDefaultPaneTree,
   findFirstLeafByKind,
   findLeaf,
+  findNeighborPane,
   hasPaneKind,
   listLeaves,
   loadPaneTree,
@@ -138,5 +139,31 @@ describe('paneTree', () => {
 
     fakeStorage.setItem('terminote.panes.v1', JSON.stringify({ type: 'leaf', id: 'bad', kind: 'unknown' }))
     expect(listLeaves(loadPaneTree(fakeStorage, 'terminote.panes.v1', 'fallback')).map((l) => l.kind)).toEqual(['sidebar', 'list', 'editor'])
+  })
+
+  it('finds 2D spatial neighbor panes across vertical and horizontal splits', () => {
+    const base = createDefaultPaneTree('note-1')
+    const tree = splitPane(base, 'pane-editor', 'column', {
+      type: 'leaf',
+      id: 'pane-editor-bottom',
+      kind: 'editor',
+      noteId: 'note-2',
+    })
+
+    // Top editor navigates down to bottom editor, left to list, nowhere right or up
+    expect(findNeighborPane(tree, 'pane-editor', 'down')?.id).toBe('pane-editor-bottom')
+    expect(findNeighborPane(tree, 'pane-editor', 'up')).toBeNull()
+    expect(findNeighborPane(tree, 'pane-editor', 'left')?.id).toBe('pane-list')
+    expect(findNeighborPane(tree, 'pane-editor', 'right')).toBeNull()
+
+    // Bottom editor navigates up to top editor, left directly to list (not top editor), nowhere down or right
+    expect(findNeighborPane(tree, 'pane-editor-bottom', 'up')?.id).toBe('pane-editor')
+    expect(findNeighborPane(tree, 'pane-editor-bottom', 'down')).toBeNull()
+    expect(findNeighborPane(tree, 'pane-editor-bottom', 'left')?.id).toBe('pane-list')
+    expect(findNeighborPane(tree, 'pane-editor-bottom', 'right')).toBeNull()
+
+    // List navigates right to top editor and left to sidebar
+    expect(findNeighborPane(tree, 'pane-list', 'right')?.id).toBe('pane-editor')
+    expect(findNeighborPane(tree, 'pane-list', 'left')?.id).toBe('pane-sidebar')
   })
 })
