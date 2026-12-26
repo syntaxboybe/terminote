@@ -57,7 +57,7 @@ test('changelog page shows the beta version and returns to notes', async ({ brow
   const page = await context.newPage()
   await page.goto(baseURL!)
   await page.getByRole('button', { name: 'Open changelog' }).click()
-  await expect(page.getByRole('heading', { name: 'Terminote v0.1.0-beta.5' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Terminote v0.1.0-beta.6' })).toBeVisible()
   await expect(page.getByText('December 25 beta of Terminote: single-note & folder slide presentations, TUI pane frames, dynamic corner radius (default squared), fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source release.')).toBeVisible()
   await page.getByRole('button', { name: 'Back to notes' }).click()
   await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('Base note')

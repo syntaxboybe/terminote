@@ -19,7 +19,20 @@ export default function Changelog({ version }: ChangelogProps) {
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">
-          <h2>v{version} <span>Beta 5</span></h2>
+          <h2>v{version} <span>Beta 6</span></h2>
+          <time dateTime="2026-12-26">December 26, 2026</time>
+        </div>
+        <p>December 26 beta of Terminote: terminal prompt &amp; blinking block cursor, per-editor [x] close buttons, 2D directional split-pane focus navigation, and Normal-mode w Pane Actions menu anchored at the bottom-right.</p>
+        <ul>
+          <li>Replaced the default bar caret across text inputs and textareas with a blinking terminal block cursor at the typing position, paired with a fixed left ❯ prompt aligned to the active line in editor titles, bodies, and modal inputs.</li>
+          <li>Added a small [x] close button flush on the upper-right top border of every editor pane frame (closing the targeted pane without stealing focus and disabling on the last remaining pane).</li>
+          <li>Added Normal-mode w shortcut to open and toggle the Pane Actions menu anchored at the bottom-right corner of the focused pane (leaving note titles and toolbars clear) with updated Keyboard Shortcuts help.</li>
+          <li>Fixed vertical and horizontal split-pane focus navigation with 2D spatial neighbor resolution (↑/↓/k/j between stacked editor panes, ←/→/h/l across horizontal neighbors) and kept Normal-mode editor pane navigation from trapping focus inside the title input.</li>
+        </ul>
+      </article>
+      <article className="changelog-release">
+        <div className="changelog-release-heading">
+          <h2>v0.1.0-beta.5 <span>Beta 5</span></h2>
           <time dateTime="2026-12-25">December 25, 2026</time>
         </div>
         <p>December 25 beta of Terminote: single-note &amp; folder slide presentations, TUI pane frames, dynamic corner radius (default squared), fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source release.</p>
