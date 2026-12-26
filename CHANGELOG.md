@@ -4,9 +4,10 @@ Notable changes to Terminote are documented here. Versions follow Semantic Versi
 
 ## [0.1.0-beta.6] - 2026-12-26
 
-December 26 public beta release adding Zellij-style terminal prompt & blinking block cursor, per-editor `[x]` frame close buttons, 2D directional split-pane keyboard focus, and a Normal-mode `w` Pane Actions menu anchored at the bottom-right of the focused pane.
+December 26 public beta release adding Nord & Dracula color palettes, Zellij-style terminal prompt & blinking block cursor, per-editor `[x]` frame close buttons, 2D directional split-pane keyboard focus, and a Normal-mode `w` Pane Actions menu anchored at the bottom-right of the focused pane.
 
 ### Added
+- **Nord & Dracula color palettes (`[palette]` / `Shift+P`):** added official Nord (`6`, Polar Night / Frost / Snow Storm / Aurora) and Dracula (`7`, Background / Purple / Green / Yellow / Red) themes alongside Terminal, Catppuccin, and Rosé Pine, bringing the total to 7 persisted themes with full keyboard shortcuts (`1`–`7`, arrows/`j`/`k`, `Enter`).
 - **Terminal prompt & blinking block cursor:** replaced the default bar caret across text inputs and textareas with a blinking terminal block cursor (`█`) at the exact typing position, paired with a fixed left `❯` chevron prompt aligned to the active line in editor titles, note bodies, and modal inputs (preserving native carets on numeric inputs and hiding cleanly on range selection or blur).
 - **Upper-right `[x]` close button on editor panes:** every editor pane frame now displays a compact `[x]` button flush on the upper-right top border (mirroring `[editor]`/`[preview]` on the left) that closes the targeted pane without stealing focus from other panes and disables automatically when only one pane remains.
 - **Normal-mode `w` Pane Actions menu shortcut:** pressing `w` in Normal mode opens and toggles the Pane Actions menu (`[split right]`, `[split down]`, `[zoom pane]`, `[switch to ...]`, `[close pane]`) anchored at the bottom-right corner of the focused pane so titles and headers stay unobstructed, with full `1`–`9`, arrow/`j`/`k`, `Enter`, and `Esc`/`h`/`←`/`w` controls and an updated Keyboard Shortcuts help entry.
