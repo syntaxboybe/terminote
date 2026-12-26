@@ -1949,6 +1949,7 @@ function App() {
     extraClassName = '',
   ) {
     const isFocused = kind !== 'changelog' && activeFocusedPaneId === paneId
+    const canClose = paneLeaves.length > 1
     return (
       <div
         key={paneId}
@@ -1958,6 +1959,22 @@ function App() {
         <div className="pane-frame-head" aria-hidden="true">
           <span className="pane-frame-label">{label}</span>
         </div>
+        {kind === 'editor' && (
+          <button
+            type="button"
+            className="pane-frame-close"
+            aria-label="Close editor pane"
+            data-tooltip={canClose ? 'Close pane (q)' : 'Cannot close last pane'}
+            disabled={!canClose}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation()
+              handleClosePane(paneId)
+            }}
+          >
+            [x]
+          </button>
+        )}
         {content}
       </div>
     )

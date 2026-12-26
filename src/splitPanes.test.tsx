@@ -157,4 +157,48 @@ describe('split panes workspace', () => {
     expect(within(afterCreateEditors[0]).getByRole<HTMLInputElement>('textbox', { name: 'Note title' }).value).toBe('Alpha Note')
     expect(within(afterCreateEditors[1]).getByRole<HTMLInputElement>('textbox', { name: 'Note title' }).value).toBe('Untitled note')
   })
+
+  it('renders a small close button on each editor pane frame, closes the targeted pane, and disables closing the last pane', () => {
+    render(<App />)
+
+    // Only editor panes get the frame close button (not folders or notes)
+    expect(document.querySelector('.pane-frame-sidebar .pane-frame-close')).toBeNull()
+    expect(document.querySelector('.pane-frame-list .pane-frame-close')).toBeNull()
+    expect(document.querySelectorAll('.pane-frame-editor .pane-frame-close')).toHaveLength(1)
+
+    // Focus editor and split down -> two editor panes, each with its own close button
+    const firstEditor = document.querySelector<HTMLElement>('[data-pane="editor"]')!
+    fireEvent.mouseDown(firstEditor)
+    fireEvent.keyDown(document, { key: '-' })
+
+    const editorFrames = [...document.querySelectorAll<HTMLElement>('.pane-frame-editor')]
+    expect(editorFrames).toHaveLength(2)
+    expect(within(editorFrames[0]).getByRole('button', { name: 'Close editor pane' })).toBeTruthy()
+    expect(within(editorFrames[1]).getByRole('button', { name: 'Close editor pane' })).toBeTruthy()
+
+    // Second editor is focused; clicking the unfocused first editor's close button closes only the first and keeps second focused
+    expect(editorFrames[1].className).toContain('pane-focused')
+    const firstCloseBtn = within(editorFrames[0]).getByRole('button', { name: 'Close editor pane' })
+    fireEvent.mouseDown(firstCloseBtn)
+    fireEvent.click(firstCloseBtn)
+
+    const remainingEditors = [...document.querySelectorAll<HTMLElement>('.pane-frame-editor')]
+    expect(remainingEditors).toHaveLength(1)
+    expect(remainingEditors[0].className).toContain('pane-focused')
+    expect(within(remainingEditors[0]).getByRole<HTMLInputElement>('textbox', { name: 'Note title' }).value).toBe('Beta Note')
+
+    // Close sidebar and list panes so only 1 editor pane remains in workspace -> its close button becomes disabled
+    const sidebar = document.querySelector<HTMLElement>('[data-pane="sidebar"]')!
+    fireEvent.mouseDown(sidebar)
+    fireEvent.keyDown(document, { key: 'q' })
+    const list = document.querySelector<HTMLElement>('[data-pane="list"]')!
+    fireEvent.mouseDown(list)
+    fireEvent.keyDown(document, { key: 'q' })
+
+    expect(document.querySelectorAll('[data-pane]')).toHaveLength(1)
+    const lastCloseBtn = screen.getByRole<HTMLButtonElement>('button', { name: 'Close editor pane' })
+    expect(lastCloseBtn.disabled).toBe(true)
+    fireEvent.click(lastCloseBtn)
+    expect(document.querySelectorAll('[data-pane="editor"]')).toHaveLength(1)
+  })
 })
