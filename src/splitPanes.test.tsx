@@ -253,14 +253,31 @@ describe('split panes workspace', () => {
     expect(getEditorFrames()[0].className).toContain('pane-focused')
   })
 
-  it('opens and toggles the Pane actions menu on the focused pane with w in Normal mode (and not Shift+F10)', () => {
+  it('opens and toggles the Pane actions menu at the bottom-right of the focused pane with w in Normal mode (and not Shift+F10)', () => {
     render(<App />)
 
-    // Normal mode 'w' opens Pane actions menu on focused list pane
+    const listPane = document.querySelector<HTMLElement>('[data-pane="list"]')!
+    vi.spyOn(listPane, 'getBoundingClientRect').mockReturnValue({
+      left: 200,
+      top: 60,
+      right: 600,
+      bottom: 700,
+      width: 400,
+      height: 640,
+      x: 200,
+      y: 60,
+      toJSON: () => ({}),
+    })
+
+    // Normal mode 'w' opens Pane actions menu anchored at the bottom-right of focused list pane
     fireEvent.keyDown(document, { key: 'w' })
     const menu = screen.getByRole('menu', { name: 'Pane actions' })
     expect(within(menu).getByRole('menuitem', { name: 'Split right' })).toBeTruthy()
     expect(within(menu).getByRole('menuitem', { name: 'Switch pane to editor' })).toBeTruthy()
+    expect(menu.style.right).toBe(`${Math.max(12, Math.round(window.innerWidth - 600 + 14))}px`)
+    expect(menu.style.bottom).toBe(`${Math.max(12, Math.round(window.innerHeight - 700 + 14))}px`)
+    expect(menu.style.left).toBe('')
+    expect(menu.style.top).toBe('')
 
     // Pressing 'w' again closes it
     fireEvent.keyDown(document, { key: 'w' })

@@ -178,7 +178,11 @@ function App() {
   const [newFolderParent, setNewFolderParent] = useState<string | null>(null)
   const [newFolderValue, setNewFolderValue] = useState('')
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
-  const [paneContextMenu, setPaneContextMenu] = useState<{ paneId: string; x: number; y: number } | null>(null)
+  const [paneContextMenu, setPaneContextMenu] = useState<
+    | { paneId: string; anchor: 'top-left'; x: number; y: number }
+    | { paneId: string; anchor: 'bottom-right'; right: number; bottom: number }
+    | null
+  >(null)
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
   const [fontMenuOpen, setFontMenuOpen] = useState(false)
   const [backupMenuOpen, setBackupMenuOpen] = useState(false)
@@ -1256,11 +1260,12 @@ function App() {
     setFolderMenuOpen(null)
     const paneElement = document.querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(paneId)}"]`)
     const rect = paneElement?.getBoundingClientRect()
-    const rawX = rect && (rect.width > 0 || rect.left > 0) ? rect.left + 20 : 24
-    const rawY = rect && (rect.height > 0 || rect.top > 0) ? rect.top + 28 : 80
-    const x = Math.max(8, Math.min(rawX, window.innerWidth - 220))
-    const y = Math.max(8, Math.min(rawY, window.innerHeight - 250))
-    setPaneContextMenu({ paneId, x, y })
+    const hasRect = Boolean(rect && (rect.width > 0 || rect.height > 0))
+    const rawRight = hasRect && rect ? Math.round(window.innerWidth - rect.right + 14) : 14
+    const rawBottom = hasRect && rect ? Math.round(window.innerHeight - rect.bottom + 14) : 14
+    const right = Math.max(12, Math.min(rawRight, Math.max(12, window.innerWidth - 220)))
+    const bottom = Math.max(12, Math.min(rawBottom, Math.max(12, window.innerHeight - 260)))
+    setPaneContextMenu({ paneId, anchor: 'bottom-right', right, bottom })
   }
 
   function handlePaneContextMenu(event: ReactMouseEvent<HTMLElement>, paneId: string) {
@@ -1274,7 +1279,7 @@ function App() {
     setFolderMenuOpen(null)
     const x = Math.max(8, Math.min(event.clientX, window.innerWidth - 220))
     const y = Math.max(8, Math.min(event.clientY, window.innerHeight - 250))
-    setPaneContextMenu({ paneId, x, y })
+    setPaneContextMenu({ paneId, anchor: 'top-left', x, y })
   }
 
   function startSplitResize(splitId: string, direction: SplitDirection, initialRatio: number, event: ReactPointerEvent<HTMLDivElement>) {
@@ -2173,7 +2178,11 @@ function App() {
           className="action-menu pane-context-menu"
           role="menu"
           aria-label="Pane actions"
-          style={{ left: `${paneContextMenu.x}px`, top: `${paneContextMenu.y}px` }}
+          style={
+            paneContextMenu.anchor === 'bottom-right'
+              ? { right: `${paneContextMenu.right}px`, bottom: `${paneContextMenu.bottom}px` }
+              : { left: `${paneContextMenu.x}px`, top: `${paneContextMenu.y}px` }
+          }
         >
           {contextMenuItems.map((item, index) => (
             <button key={item.key} role="menuitem" className={item.danger ? 'danger' : undefined} aria-label={item.ariaLabel} disabled={item.disabled} onClick={item.onSelect}>
