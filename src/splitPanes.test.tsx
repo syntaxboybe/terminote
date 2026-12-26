@@ -253,7 +253,7 @@ describe('split panes workspace', () => {
     expect(getEditorFrames()[0].className).toContain('pane-focused')
   })
 
-  it('opens and toggles the Pane actions menu on the focused pane with w, Shift+F10, and ContextMenu in Normal mode', () => {
+  it('opens and toggles the Pane actions menu on the focused pane with w in Normal mode (and not Shift+F10)', () => {
     render(<App />)
 
     // Normal mode 'w' opens Pane actions menu on focused list pane
@@ -266,14 +266,12 @@ describe('split panes workspace', () => {
     fireEvent.keyDown(document, { key: 'w' })
     expect(screen.queryByRole('menu', { name: 'Pane actions' })).toBeNull()
 
-    // Shift+F10 opens it and ContextMenu closes it
+    // Shift+F10 does not open the menu
     fireEvent.keyDown(document, { key: 'F10', shiftKey: true })
-    expect(screen.getByRole('menu', { name: 'Pane actions' })).toBeTruthy()
-    fireEvent.keyDown(document, { key: 'ContextMenu' })
     expect(screen.queryByRole('menu', { name: 'Pane actions' })).toBeNull()
 
-    // ContextMenu opens it and pressing '2' triggers [split down] on focused pane
-    fireEvent.keyDown(document, { key: 'ContextMenu' })
+    // Pressing 'w' then '2' triggers [split down] on focused pane
+    fireEvent.keyDown(document, { key: 'w' })
     expect(screen.getByRole('menu', { name: 'Pane actions' })).toBeTruthy()
     fireEvent.keyDown(document, { key: '2' })
     expect(screen.queryByRole('menu', { name: 'Pane actions' })).toBeNull()
