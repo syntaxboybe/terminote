@@ -252,4 +252,37 @@ describe('split panes workspace', () => {
     await new Promise((resolve) => window.setTimeout(resolve, 10))
     expect(getEditorFrames()[0].className).toContain('pane-focused')
   })
+
+  it('opens and toggles the Pane actions menu on the focused pane with w, Shift+F10, and ContextMenu in Normal mode', () => {
+    render(<App />)
+
+    // Normal mode 'w' opens Pane actions menu on focused list pane
+    fireEvent.keyDown(document, { key: 'w' })
+    const menu = screen.getByRole('menu', { name: 'Pane actions' })
+    expect(within(menu).getByRole('menuitem', { name: 'Split right' })).toBeTruthy()
+    expect(within(menu).getByRole('menuitem', { name: 'Switch pane to editor' })).toBeTruthy()
+
+    // Pressing 'w' again closes it
+    fireEvent.keyDown(document, { key: 'w' })
+    expect(screen.queryByRole('menu', { name: 'Pane actions' })).toBeNull()
+
+    // Shift+F10 opens it and ContextMenu closes it
+    fireEvent.keyDown(document, { key: 'F10', shiftKey: true })
+    expect(screen.getByRole('menu', { name: 'Pane actions' })).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'ContextMenu' })
+    expect(screen.queryByRole('menu', { name: 'Pane actions' })).toBeNull()
+
+    // ContextMenu opens it and pressing '2' triggers [split down] on focused pane
+    fireEvent.keyDown(document, { key: 'ContextMenu' })
+    expect(screen.getByRole('menu', { name: 'Pane actions' })).toBeTruthy()
+    fireEvent.keyDown(document, { key: '2' })
+    expect(screen.queryByRole('menu', { name: 'Pane actions' })).toBeNull()
+    expect(document.querySelectorAll('[data-pane="editor"]')).toHaveLength(2)
+
+    // Typing 'w' inside a text input (Insert mode) does NOT open Pane actions
+    const titleInputs = screen.getAllByRole('textbox', { name: 'Note title' })
+    titleInputs[0].focus()
+    fireEvent.keyDown(titleInputs[0], { key: 'w' })
+    expect(screen.queryByRole('menu', { name: 'Pane actions' })).toBeNull()
+  })
 })
