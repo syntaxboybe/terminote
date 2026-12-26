@@ -55,4 +55,26 @@
 .theme-rose-pine-dawn .brand-mark { color: #286983; border-color: #286983; }
 .theme-rose-pine-dawn .empty-editor .primary-button { border-color: transparent; color: #286983; background: transparent; box-shadow: none; }.theme-rose-pine-dawn .empty-editor .primary-button:hover { background: #2869831a; }
 
+/* Nord */
+.theme-nord {
+  --black: #242933; --panel: #2e3440; --panel-2: #3b4252; --sidebar-bg: #2e3440; --list-bg: #2e3440; --editor-bg: #2e3440; --line: #434c5e; --line-bright: #4c566a;
+  --text: #eceff4; --muted: #9aa7bc; --green: #88c0d0; --green-dim: #81a1c1; --amber: #ebcb8b; --red: #bf616a; --board-bg: #2e3440; --card-bg: #3b4252; --card-border: #434c5e;
+}
+.theme-nord .topbar, .theme-nord .sidebar, .theme-nord .note-list { background: #2e3440; }
+.theme-nord .editor { background: #2e3440; }
+.theme-nord .search { background: #292e39; }
+.theme-nord .nav-item:hover, .theme-nord .nav-item.selected, .theme-nord .note-card:hover, .theme-nord .note-card.selected { background: #3b4252; }
+.theme-nord .body-input, .theme-nord .markdown-preview { color: #d8dee9; }
+
+/* Dracula */
+.theme-dracula {
+  --black: #1e1f29; --panel: #282a36; --panel-2: #343746; --sidebar-bg: #282a36; --list-bg: #282a36; --editor-bg: #282a36; --line: #44475a; --line-bright: #6272a4;
+  --text: #f8f8f2; --muted: #9ea8cf; --green: #50fa7b; --green-dim: #bd93f9; --amber: #f1fa8c; --red: #ff5555; --board-bg: #282a36; --card-bg: #343746; --card-border: #44475a;
+}
+.theme-dracula .topbar, .theme-dracula .sidebar, .theme-dracula .note-list { background: #282a36; }
+.theme-dracula .editor { background: #282a36; }
+.theme-dracula .search { background: #21222c; }
+.theme-dracula .nav-item:hover, .theme-dracula .nav-item.selected, .theme-dracula .note-card:hover, .theme-dracula .note-card.selected { background: #44475a; }
+.theme-dracula .body-input, .theme-dracula .markdown-preview { color: #f8f8f2; }
+
 @media (max-width: 900px) { .theme-picker select { max-width: 32px; color: transparent; } }

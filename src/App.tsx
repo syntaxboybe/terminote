@@ -62,7 +62,7 @@ const PANES_KEY = 'terminote.panes.v1'
 const HIDDEN_FOLDERS_KEY = 'terminote.hidden-folders.v1'
 const PANE_RATIO_STEP = 0.04
 
-type Theme = 'terminal' | 'catppuccin-mocha' | 'catppuccin-latte' | 'rose-pine' | 'rose-pine-dawn'
+type Theme = 'terminal' | 'catppuccin-mocha' | 'catppuccin-latte' | 'rose-pine' | 'rose-pine-dawn' | 'nord' | 'dracula'
 
 const themes: { value: Theme; label: string }[] = [
   { value: 'terminal', label: 'Terminal' },
@@ -70,6 +70,8 @@ const themes: { value: Theme; label: string }[] = [
   { value: 'catppuccin-latte', label: 'Catppuccin · Latte' },
   { value: 'rose-pine', label: 'Rosé Pine · Dark' },
   { value: 'rose-pine-dawn', label: 'Rosé Pine · Dawn' },
+  { value: 'nord', label: 'Nord' },
+  { value: 'dracula', label: 'Dracula' },
 ]
 
 function loadTheme(): Theme {

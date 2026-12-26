@@ -373,7 +373,7 @@ describe('modal accessibility', () => {
     fireEvent.keyDown(document, { key: 'P', shiftKey: true })
     const themeMenu = document.querySelector<HTMLElement>('.theme-menu')!
     const themeItems = within(themeMenu).getAllByRole('menuitem')
-    expect(themeItems).toHaveLength(5)
+    expect(themeItems).toHaveLength(7)
     await waitFor(() => expect(document.activeElement).toBe(themeItems[0]))
 
     fireEvent.keyDown(document, { key: 'ArrowDown' })
@@ -390,6 +390,19 @@ describe('modal accessibility', () => {
     fireEvent.keyDown(document, { key: '3' })
     expect(document.querySelector('.theme-menu')).toBeNull()
     expect(document.querySelector('.app-shell')?.className).toContain('theme-catppuccin-latte')
+
+    // Select Nord via '6' and Dracula via '7'
+    fireEvent.keyDown(document, { key: 'P', shiftKey: true })
+    fireEvent.keyDown(document, { key: '6' })
+    expect(document.querySelector('.theme-menu')).toBeNull()
+    expect(document.querySelector('.app-shell')?.className).toContain('theme-nord')
+    expect((await axe.run(document.body)).violations).toEqual([])
+
+    fireEvent.keyDown(document, { key: 'P', shiftKey: true })
+    fireEvent.keyDown(document, { key: '7' })
+    expect(document.querySelector('.theme-menu')).toBeNull()
+    expect(document.querySelector('.app-shell')?.className).toContain('theme-dracula')
+    expect((await axe.run(document.body)).violations).toEqual([])
 
     // Open io menu with Shift+I: auto-focuses first item, arrows move through button + label items, Escape closes
     fireEvent.keyDown(document, { key: 'I', shiftKey: true })
@@ -682,7 +695,7 @@ describe('modal accessibility', () => {
     expect((await axe.run(document.body)).violations).toEqual([])
 
     // Arrow keys navigate from theme items into corner radius presets, Left/Right step presets, Enter applies
-    for (let step = 0; step < 5; step += 1) {
+    for (let step = 0; step < 7; step += 1) {
       fireEvent.keyDown(document, { key: 'ArrowDown' })
     }
     const squareBtn = screen.getByRole('button', { name: 'Corner radius: square (0px)' })
