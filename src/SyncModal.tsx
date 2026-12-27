@@ -1,0 +1,283 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { DEFAULT_BRIDGE_URL } from './bridgeSync'
+import type { BridgeStatus } from './bridgeSync'
+
+export type SyncMode = 'browser' | 'folder' | 'bridge'
+
+type SyncModalProps = {
+  mode: SyncMode
+  folderName: string | null
+  folderSupported: boolean
+  bridgeUrl: string
+  bridgeToken: string
+  bridgeStatus: BridgeStatus
+  lastSyncedAt: number | null
+  syncBusy: boolean
+  syncError: string | null
+  onClose: () => void
+  onConnectFolder: () => Promise<void>
+  onConnectBridge: (url: string, token: string) => Promise<void>
+  onTestBridge: (url: string) => Promise<string>
+  onSyncNow: () => Promise<void>
+  onDisconnect: () => void
+}
+
+type AgentTab = 'antigravity' | 'claude' | 'codex'
+
+const AGENT_SNIPPETS: Record<AgentTab, { label: string; hint: string; code: string }> = {
+  antigravity: {
+    label: 'Antigravity',
+    hint: 'Add to your Antigravity MCP server config (~/.gemini/antigravity/mcp_config.json):',
+    code: `{
+  "mcpServers": {
+    "terminote": {
+      "command": "node",
+      "args": ["/path/to/terminote/mcp/server.mjs", "--vault", "~/terminote-vault"]
+    }
+  }
+}`,
+  },
+  claude: {
+    label: 'Claude Code',
+    hint: 'Register once via Claude Code CLI:',
+    code: 'claude mcp add terminote -- node /path/to/terminote/mcp/server.mjs --vault ~/terminote-vault',
+  },
+  codex: {
+    label: 'Codex CLI',
+    hint: 'Register once via OpenAI Codex CLI:',
+    code: 'codex mcp add terminote -- node /path/to/terminote/mcp/server.mjs --vault ~/terminote-vault',
+  },
+}
+
+const BRIDGE_COMMAND = 'node /path/to/terminote/mcp/bridge.mjs --vault ~/terminote-vault'
+
+export default function SyncModal({
+  mode,
+  folderName,
+  folderSupported,
+  bridgeUrl,
+  bridgeToken,
+  bridgeStatus,
+  lastSyncedAt,
+  syncBusy,
+  syncError,
+  onClose,
+  onConnectFolder,
+  onConnectBridge,
+  onTestBridge,
+  onSyncNow,
+  onDisconnect,
+}: SyncModalProps) {
+  const [urlDraft, setUrlDraft] = useState(bridgeUrl || DEFAULT_BRIDGE_URL)
+  const [tokenDraft, setTokenDraft] = useState(bridgeToken)
+  const [showToken, setShowToken] = useState(false)
+  const [agentTab, setAgentTab] = useState<AgentTab>('antigravity')
+  const [testNotice, setTestNotice] = useState<string | null>(null)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+
+  const statusText = mode === 'folder'
+    ? `Local folder: ${folderName || 'connected'}`
+    : mode === 'bridge'
+      ? `Live bridge: ${bridgeStatus}`
+      : 'Browser storage only (not synced to disk)'
+
+  async function handleCopy(key: string, text: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        setCopiedKey(key)
+        window.setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1600)
+      }
+    } catch {
+      // Ignore clipboard failure.
+    }
+  }
+
+  async function handleBridgeSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setTestNotice(null)
+    await onConnectBridge(urlDraft, tokenDraft)
+  }
+
+  async function handleTestClick() {
+    setTestNotice(null)
+    try {
+      const result = await onTestBridge(urlDraft)
+      setTestNotice(result)
+    } catch (error) {
+      setTestNotice(error instanceof Error ? error.message : 'Bridge check failed.')
+    }
+  }
+
+  const activeSnippet = AGENT_SNIPPETS[agentTab]
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <section
+        className="sync-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sync-modal-title"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation()
+            onClose()
+          }
+        }}
+      >
+        <div className="modal-copy">
+          <p className="modal-eyebrow">hybrid vault &amp; agent bridge</p>
+          <h2 id="sync-modal-title">Sync &amp; Agent Bridge</h2>
+          <p>Sync Terminote notes to a local Markdown vault so Antigravity, Claude Code, and Codex can read and write notes directly.</p>
+        </div>
+
+        <div className={`sync-status-bar ${mode !== 'browser' ? 'active' : ''}`} role="status">
+          <div className="sync-status-meta">
+            <strong>{statusText}</strong>
+            {lastSyncedAt && (
+              <span>{`Last synced ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`}</span>
+            )}
+          </div>
+          {mode !== 'browser' && (
+            <div className="sync-status-actions">
+              <button type="button" onClick={() => void onSyncNow()} disabled={syncBusy} aria-label="Sync now">
+                {syncBusy ? '[syncing...]' : '[sync now]'}
+              </button>
+              <button type="button" className="danger" onClick={onDisconnect} aria-label="Disconnect sync">
+                [disconnect]
+              </button>
+            </div>
+          )}
+        </div>
+
+        {syncError && <p className="sync-error" role="alert">{syncError}</p>}
+
+        <div className="sync-section">
+          <div className="sync-section-head">
+            <h3>1. Local Folder Vault (Chromium · zero daemon)</h3>
+            <button
+              type="button"
+              className="primary-button"
+              disabled={!folderSupported || syncBusy}
+              aria-label="Connect local folder"
+              onClick={() => void onConnectFolder()}
+            >
+              {mode === 'folder' ? '[switch folder]' : '[connect folder]'}
+            </button>
+          </div>
+          <p className="sync-hint">
+            {folderSupported
+              ? 'Pick ~/terminote-vault/ to read and write real .md files directly (auto-syncs every 2s and on tab focus).'
+              : 'File System Access API is not available in this browser. Use Local Bridge below for Firefox/Safari.'}
+          </p>
+        </div>
+
+        <div className="sync-section">
+          <div className="sync-section-head">
+            <h3>2. Localhost Live Bridge (Chromium + Firefox · instant SSE)</h3>
+          </div>
+          <form className="sync-bridge-form" onSubmit={(event) => void handleBridgeSubmit(event)}>
+            <label className="sync-field">
+              <span>Bridge URL</span>
+              <input
+                type="text"
+                aria-label="Bridge URL"
+                value={urlDraft}
+                onChange={(event) => setUrlDraft(event.target.value)}
+                placeholder={DEFAULT_BRIDGE_URL}
+              />
+            </label>
+            <div className="sync-field">
+              <label htmlFor="sync-bridge-token">Pairing token</label>
+              <div className="sync-token-row">
+                <input
+                  id="sync-bridge-token"
+                  type={showToken ? 'text' : 'password'}
+                  aria-label="Bridge pairing token"
+                  value={tokenDraft}
+                  onChange={(event) => setTokenDraft(event.target.value)}
+                  placeholder="Paste token printed by mcp/bridge.mjs"
+                />
+                <button
+                  type="button"
+                  className="mini-button"
+                  aria-label={showToken ? 'Hide pairing token' : 'Show pairing token'}
+                  onClick={() => setShowToken((value) => !value)}
+                >
+                  {showToken ? '[hide]' : '[show]'}
+                </button>
+              </div>
+            </div>
+            <div className="sync-bridge-buttons">
+              <button type="button" className="mini-button" aria-label="Test bridge connection" onClick={() => void handleTestClick()}>
+                [test]
+              </button>
+              <button type="submit" className="primary-button" disabled={syncBusy || !tokenDraft.trim()} aria-label="Connect local bridge">
+                [connect bridge]
+              </button>
+            </div>
+            {testNotice && <p className="sync-hint">{testNotice}</p>}
+          </form>
+        </div>
+
+        <div className="sync-section">
+          <div className="sync-section-head">
+            <h3>3. Agent MCP Setup</h3>
+            <div className="sync-agent-tabs" role="tablist" aria-label="Agent setup target">
+              {(['antigravity', 'claude', 'codex'] as AgentTab[]).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={agentTab === tab}
+                  className={agentTab === tab ? 'active' : undefined}
+                  onClick={() => setAgentTab(tab)}
+                >
+                  {`[${AGENT_SNIPPETS[tab].label.toLowerCase()}]`}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="sync-hint">{activeSnippet.hint}</p>
+          <div className="sync-code-box">
+            <pre><code>{activeSnippet.code}</code></pre>
+            <button
+              type="button"
+              className="mini-button"
+              aria-label={`Copy ${activeSnippet.label} setup snippet`}
+              onClick={() => void handleCopy(agentTab, activeSnippet.code)}
+            >
+              {copiedKey === agentTab ? '[copied]' : '[copy]'}
+            </button>
+          </div>
+          <p className="sync-hint">Optional live push bridge command:</p>
+          <div className="sync-code-box">
+            <pre><code>{BRIDGE_COMMAND}</code></pre>
+            <button
+              type="button"
+              className="mini-button"
+              aria-label="Copy bridge start command"
+              onClick={() => void handleCopy('bridge', BRIDGE_COMMAND)}
+            >
+              {copiedKey === 'bridge' ? '[copied]' : '[copy]'}
+            </button>
+          </div>
+        </div>
+
+        <div className="modal-actions">
+          <button type="button" className="modal-confirm" aria-label="Close" onClick={onClose}>
+            <span>[close]</span>
+            <kbd>esc</kbd>
+          </button>
+        </div>
+      </section>
+    </div>
+  )
+}

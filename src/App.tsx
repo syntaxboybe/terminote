@@ -20,6 +20,20 @@ import CustomCaret from './CustomCaret'
 import BrandLogo from './BrandLogo'
 import { syncThemeFavicon } from './brandLogoTheme'
 import SlideDeck from './SlideDeck'
+import SyncModal from './SyncModal'
+import type { SyncMode } from './SyncModal'
+import { pickVaultDirectory, supportsLocalFolderVault, syncDirectoryVault } from './vaultSync'
+import type { VaultDirHandle } from './vaultSync'
+import {
+  checkBridgeHealth,
+  fetchBridgeState,
+  loadBridgeConfig,
+  normalizeBridgeUrl,
+  saveBridgeConfig,
+  subscribeBridgeEvents,
+  syncBridgeState,
+} from './bridgeSync'
+import type { BridgeConfig, BridgeStatus } from './bridgeSync'
 import type { TableStyle } from './markdownTables'
 import {
   closePane,
@@ -194,6 +208,14 @@ function App() {
   const [bulkState, setBulkState] = useState<{ scope: string; active: boolean; ids: string[] }>({ scope: 'All notes', active: false, ids: [] })
   const [keybindHelp, setKeybindHelp] = useState(false)
   const [changelogOpen, setChangelogOpen] = useState(false)
+  const [syncModalOpen, setSyncModalOpen] = useState(false)
+  const [syncMode, setSyncMode] = useState<SyncMode>('browser')
+  const [vaultFolderName, setVaultFolderName] = useState<string | null>(null)
+  const [bridgeConfig, setBridgeConfig] = useState<BridgeConfig>(loadBridgeConfig)
+  const [bridgeStatus, setBridgeStatus] = useState<BridgeStatus>('disconnected')
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null)
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [syncError, setSyncError] = useState<string | null>(null)
   const [previewPaneIds, setPreviewPaneIds] = useState<Record<string, boolean>>({})
   const [presentingState, setPresentingState] = useState<{
     deckTitle: string
@@ -205,8 +227,19 @@ function App() {
   const searchInputRef = useRef<HTMLInputElement>(null)
   const editorHandlesRef = useRef<Map<string, EditorPaneHandle>>(new Map())
   const updateMonitorRef = useRef<PwaUpdateMonitor | null>(null)
+  const vaultDirRef = useRef<VaultDirHandle | null>(null)
+  const bridgeSubRef = useRef<{ close: () => void } | null>(null)
+  const pendingDeletedIdsRef = useRef<Set<string>>(new Set())
+  const syncingRef = useRef(false)
+  const skipNextSyncPushRef = useRef(false)
+  const notesRef = useRef<Note[]>(notes)
+  const foldersRef = useRef<string[]>(folders)
   const isSafeToAutoUpdateRef = useRef(false)
-  const isSafeToAutoUpdate = saveState === 'saved' && !confirmation && !renameTarget && !newFolderOpen && !keybindHelp && !presentingState
+  useEffect(() => {
+    notesRef.current = notes
+    foldersRef.current = folders
+  }, [notes, folders])
+  const isSafeToAutoUpdate = saveState === 'saved' && !confirmation && !renameTarget && !newFolderOpen && !keybindHelp && !syncModalOpen && !presentingState
   const registerEditorHandle = useCallback((paneId: string, handle: EditorPaneHandle | null) => {
     if (handle) editorHandlesRef.current.set(paneId, handle)
     else editorHandlesRef.current.delete(paneId)
@@ -326,7 +359,197 @@ function App() {
   }, [])
 
   const selected = notes.find((note) => note.id === selectedId)
-  const modalOpen = Boolean(confirmation || renameTarget || newFolderOpen || keybindHelp)
+  const applySyncedState = useCallback((merged: { notes: Note[]; folders: string[] }, syncedDeletedIds: string[] = []) => {
+    for (const id of syncedDeletedIds) pendingDeletedIdsRef.current.delete(id)
+    const normalizedFolders = normalizeFolderTree(merged.folders)
+    const notesChanged = JSON.stringify(merged.notes) !== JSON.stringify(notesRef.current)
+    const foldersChanged = JSON.stringify(normalizedFolders) !== JSON.stringify(foldersRef.current)
+    if (notesChanged || foldersChanged) {
+      skipNextSyncPushRef.current = true
+    }
+    if (notesChanged) {
+      noteBaselineRef.current = merged.notes
+      setNotes(merged.notes)
+    }
+    if (foldersChanged) {
+      setFolders(normalizedFolders)
+      setExpandedFolders((current) => [...new Set([...current, ...normalizedFolders])])
+    }
+    setLastSyncedAt(Date.now())
+  }, [])
+
+  const runFolderSync = useCallback(async () => {
+    const dir = vaultDirRef.current
+    if (!dir || syncingRef.current) return
+    syncingRef.current = true
+    setSyncBusy(true)
+    try {
+      const deletedIds = [...pendingDeletedIdsRef.current]
+      const merged = await syncDirectoryVault(dir, {
+        notes: notesRef.current,
+        folders: foldersRef.current,
+        deletedNoteIds: deletedIds,
+      })
+      applySyncedState(merged, deletedIds)
+      setSyncError(null)
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : 'Folder sync failed.')
+    } finally {
+      syncingRef.current = false
+      setSyncBusy(false)
+    }
+  }, [applySyncedState])
+
+  const runBridgeSync = useCallback(async (url: string, token: string, pullOnly = false) => {
+    if (!token.trim() || syncingRef.current) return
+    syncingRef.current = true
+    setSyncBusy(true)
+    try {
+      const deletedIds = [...pendingDeletedIdsRef.current]
+      const merged = pullOnly && deletedIds.length === 0
+        ? await fetchBridgeState(url, token)
+        : await syncBridgeState(url, token, {
+            notes: notesRef.current,
+            folders: foldersRef.current,
+            deletedNoteIds: deletedIds,
+          })
+      applySyncedState(merged, deletedIds)
+      setSyncError(null)
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : 'Bridge sync failed.')
+      throw error
+    } finally {
+      syncingRef.current = false
+      setSyncBusy(false)
+    }
+  }, [applySyncedState])
+
+  const startBridgeConnection = useCallback(async (rawUrl: string, rawToken: string, persistConfig: boolean) => {
+    const safeUrl = normalizeBridgeUrl(rawUrl)
+    const token = rawToken.trim()
+    if (!token) {
+      setSyncError('Pairing token is required.')
+      return
+    }
+    bridgeSubRef.current?.close()
+    bridgeSubRef.current = null
+    vaultDirRef.current = null
+    setVaultFolderName(null)
+    setSyncError(null)
+    setBridgeStatus('connecting')
+    const nextConfig: BridgeConfig = { url: safeUrl, token, enabled: true }
+    setBridgeConfig(nextConfig)
+    if (persistConfig) saveBridgeConfig(nextConfig)
+    setSyncMode('bridge')
+    try {
+      await runBridgeSync(safeUrl, token)
+      bridgeSubRef.current = subscribeBridgeEvents(safeUrl, token, {
+        onChange: () => {
+          void runBridgeSync(safeUrl, token, true).catch(() => {})
+        },
+        onStatus: (status, message) => {
+          setBridgeStatus(status)
+          if (status === 'error' && message) setSyncError(message)
+        },
+      })
+    } catch {
+      setBridgeStatus('error')
+    }
+  }, [runBridgeSync])
+
+  const handleConnectFolder = useCallback(async () => {
+    setSyncError(null)
+    try {
+      const dir = await pickVaultDirectory()
+      bridgeSubRef.current?.close()
+      bridgeSubRef.current = null
+      const disabledConfig: BridgeConfig = { ...bridgeConfig, enabled: false }
+      setBridgeConfig(disabledConfig)
+      saveBridgeConfig(disabledConfig)
+      setBridgeStatus('disconnected')
+      vaultDirRef.current = dir
+      setVaultFolderName(dir.name)
+      setSyncMode('folder')
+      await runFolderSync()
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      setSyncError(error instanceof Error ? error.message : 'Could not open local folder.')
+    }
+  }, [bridgeConfig, runFolderSync])
+
+  const handleTestBridge = useCallback(async (rawUrl: string) => {
+    const health = await checkBridgeHealth(rawUrl)
+    return `Bridge reachable · vault: ${health.vaultName}`
+  }, [])
+
+  const handleSyncNow = useCallback(async () => {
+    if (syncMode === 'folder') {
+      await runFolderSync()
+    } else if (syncMode === 'bridge') {
+      await runBridgeSync(bridgeConfig.url, bridgeConfig.token).catch(() => {})
+    }
+  }, [bridgeConfig.token, bridgeConfig.url, runBridgeSync, runFolderSync, syncMode])
+
+  const handleDisconnectSync = useCallback(() => {
+    bridgeSubRef.current?.close()
+    bridgeSubRef.current = null
+    vaultDirRef.current = null
+    setVaultFolderName(null)
+    const nextConfig: BridgeConfig = { ...bridgeConfig, enabled: false }
+    setBridgeConfig(nextConfig)
+    saveBridgeConfig(nextConfig)
+    setSyncMode('browser')
+    setBridgeStatus('disconnected')
+    setSyncError(null)
+  }, [bridgeConfig])
+
+  useEffect(() => {
+    let connectTimer: number | null = null
+    if (bridgeConfig.enabled && bridgeConfig.token) {
+      connectTimer = window.setTimeout(() => {
+        void startBridgeConnection(bridgeConfig.url, bridgeConfig.token, false)
+      }, 0)
+    }
+    return () => {
+      if (connectTimer !== null) window.clearTimeout(connectTimer)
+      bridgeSubRef.current?.close()
+      bridgeSubRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (syncMode === 'browser') return
+    if (skipNextSyncPushRef.current) {
+      skipNextSyncPushRef.current = false
+      return
+    }
+    const timer = window.setTimeout(() => {
+      if (syncMode === 'folder') void runFolderSync()
+      else if (syncMode === 'bridge') void runBridgeSync(bridgeConfig.url, bridgeConfig.token).catch(() => {})
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [notes, folders, syncMode, bridgeConfig.url, bridgeConfig.token, runFolderSync, runBridgeSync])
+
+  useEffect(() => {
+    if (syncMode !== 'folder') return
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void runFolderSync()
+    }, 2000)
+    const onFocus = () => void runFolderSync()
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void runFolderSync()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [syncMode, runFolderSync])
+
+  const modalOpen = Boolean(confirmation || renameTarget || newFolderOpen || keybindHelp || syncModalOpen)
   const modalKeyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
   modalKeyHandlerRef.current = (event: KeyboardEvent) => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
@@ -337,6 +560,7 @@ function App() {
       else if (renameTarget) setRenameTarget(null)
       else if (newFolderOpen) setNewFolderOpen(false)
       else if (keybindHelp) setKeybindHelp(false)
+      else if (syncModalOpen) setSyncModalOpen(false)
       return
     }
     const inTextField = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement
@@ -581,7 +805,7 @@ function App() {
 
   const globalKeyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
   globalKeyHandlerRef.current = (event: KeyboardEvent) => {
-    const anyModalOpen = Boolean(confirmation || keybindHelp || renameTarget || newFolderOpen || presentingState)
+    const anyModalOpen = Boolean(confirmation || keybindHelp || renameTarget || newFolderOpen || syncModalOpen || presentingState)
     if (changelogOpen && !anyModalOpen) {
       const codeKeys: Record<string, string> = { KeyR: 'r' }
       const nonAsciiLetter = !/^[a-z]$/i.test(event.key)
@@ -609,7 +833,7 @@ function App() {
       searchInputRef.current?.select()
       return
     }
-    const codeKeys: Record<string, string> = { KeyH: 'h', KeyJ: 'j', KeyK: 'k', KeyL: 'l', KeyN: 'n', KeyP: 'p', KeyD: 'd', KeyE: 'e', KeyI: 'i', KeyM: 'm', KeyA: 'a', KeyS: 's', KeyR: 'r', KeyV: 'v', KeyX: 'x', KeyF: 'f', KeyW: 'w', KeyT: 't', KeyB: 'b', KeyC: 'c', KeyU: 'u', KeyZ: 'z', KeyQ: 'q' }
+    const codeKeys: Record<string, string> = { KeyH: 'h', KeyJ: 'j', KeyK: 'k', KeyL: 'l', KeyN: 'n', KeyP: 'p', KeyD: 'd', KeyE: 'e', KeyI: 'i', KeyM: 'm', KeyA: 'a', KeyS: 's', KeyR: 'r', KeyV: 'v', KeyX: 'x', KeyF: 'f', KeyW: 'w', KeyT: 't', KeyB: 'b', KeyC: 'c', KeyU: 'u', KeyZ: 'z', KeyQ: 'q', KeyY: 'y' }
     const nonAsciiLetter = !/^[a-z]$/i.test(event.key)
     const key = (nonAsciiLetter && codeKeys[event.code]) || (event.key.length === 1 ? event.key.toLowerCase() : event.key)
 
@@ -875,6 +1099,7 @@ function App() {
       setFolderMenuOpen(null)
       setMobileNav(false)
       setKeybindHelp(false)
+      setSyncModalOpen(false)
       clearBulkSelection()
       return
     }
@@ -886,6 +1111,7 @@ function App() {
       if (key === 'm') { event.preventDefault(); setVimMode((mode) => mode === 'normal' ? 'insert' : 'normal'); return }
       if (key === 'w') { event.preventDefault(); setThemeMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setWorkspaceMenuOpen((value) => !value); return }
       if (key === 'h') { event.preventDefault(); setKeybindHelp(true); return }
+      if (key === 'y') { event.preventDefault(); setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setSyncModalOpen((open) => !open); return }
       if (key === 'p') { event.preventDefault(); setWorkspaceMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setThemeMenuOpen((value) => !value); return }
       if (key === 'o') { event.preventDefault(); setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); if (!fontMenuOpen) setCustomFontInput(fontPref.kind === 'custom' ? fontPref.name : ''); setFontMenuOpen(!fontMenuOpen); return }
       if (key === 'i') { event.preventDefault(); setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((value) => !value); return }
@@ -1576,6 +1802,7 @@ function App() {
       message: `“${note.title || 'Untitled note'}” will be permanently deleted and cannot be restored.`,
       confirmLabel: 'Delete permanently',
       onConfirm: () => {
+        pendingDeletedIdsRef.current.add(noteId)
         const nextNotes = permanentlyDeleteNote(notes, noteId)
         setNotes(nextNotes)
         syncPrunedImages(nextNotes)
@@ -1594,6 +1821,7 @@ function App() {
       confirmLabel: 'Empty Trash',
       onConfirm: () => {
         const trashedIds = new Set(notes.filter((note) => note.deletedAt !== undefined).map((note) => note.id))
+        for (const id of trashedIds) pendingDeletedIdsRef.current.add(id)
         const nextNotes = notes.filter((note) => note.deletedAt === undefined)
         setNotes(nextNotes)
         syncPrunedImages(nextNotes)
@@ -1652,6 +1880,7 @@ function App() {
       confirmLabel: 'Delete permanently',
       onConfirm: () => {
         const idSet = new Set(ids)
+        for (const id of ids) pendingDeletedIdsRef.current.add(id)
         const nextNotes = permanentlyDeleteNotes(notes, ids)
         setNotes(nextNotes)
         syncPrunedImages(nextNotes)
@@ -2052,7 +2281,7 @@ function App() {
           {visibleFolders.map((folder) => { const parts = folder.split('/'); const depth = parts.length - 1; const hasChildren = folders.some((child) => child.startsWith(`${folder}/`)); const isExpanded = expandedFolders.includes(folder) || Boolean(query.trim() && visibleFolders.some((child) => child.startsWith(`${folder}/`))); return <div key={folder} className={`folder-row ${folderDropTarget?.name === folder ? `drop-${folderDropTarget.position}` : ''}`} style={{ '--folder-depth': depth } as CSSProperties}>{visibleFolders.some((child) => child.startsWith(`${folder}/`)) && <svg className="folder-tree-parent-stem" viewBox="0 0 18 36" aria-hidden="true"><path d="M 7 24 V 36" /></svg>}<button data-folder-name={folder} aria-expanded={hasChildren ? isExpanded : undefined} draggable onPointerDown={(event) => { if (event.pointerType !== 'mouse' && draggedNoteId) event.preventDefault() }} onDragStart={() => setDraggedFolder(folder)} onDragOver={(event) => { event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setFolderDropTarget({ name: folder, position }) }} onDragLeave={() => setFolderDropTarget(null)} onDrop={() => { if (draggedNoteId) moveNoteToFolder(draggedNoteId, folder); else reorderFolder(folder, folderDropTarget?.position) }} onDragEnd={() => { setDraggedFolder(null); setDraggedNoteId(null); setFolderDropTarget(null) }} className={`nav-item folder-depth-${folder.split('/').length - 1} ${folderFilter === folder ? 'selected' : ''}`} onClick={() => { setVimMode('normal'); setFolderFilter(folder); setMobileNav(false); if (hasChildren) toggleFolderExpanded(folder) }}><span className="folder-tree-gutter" aria-hidden="true">{Array.from({ length: depth }, (_, level) => { const last = level === depth - 1; const branch = last ? folder : parts.slice(0, level + 2).join('/'); const continues = hasFollowingFolderSibling(visibleFolders, branch); if (!last && !continues) return <span className="folder-tree-column empty" key={level} />; const path = last ? (continues ? 'M 7 0 V 36 M 7 18 H 18' : 'M 7 0 V 18 H 18') : 'M 7 0 V 36'; return <svg className="folder-tree-segment" key={level} viewBox="0 0 18 36"><path d={path} /></svg> })}</span><span className="folder-icon" aria-hidden="true"></span> <span className="folder-label">{highlightMatches(folder.split('/').pop() || folder, query)}</span><span className="tree-chevron" onClick={(event) => { event.stopPropagation(); if (hasChildren) toggleFolderExpanded(folder) }}>{hasChildren ? (isExpanded ? '⌄' : '›') : ''}</span><b>{notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length || ''}</b></button><div className="folder-actions"><button className="kebab-button" data-tooltip="Folder actions (m)" aria-label={`Open actions for ${folder}`} aria-expanded={folderMenuOpen === folder} onClick={(event) => { event.stopPropagation(); setFolderFilter(folder); setFolderMenuOpen((open) => open === folder ? null : folder) }}>{renderMnemonicLabel('menu')}</button>{folderMenuOpen === folder && <div className="action-menu folder-menu" role="menu" aria-label={`Folder actions for ${folder}`}><button role="menuitem" aria-label="Create sub-folder" onClick={() => { addFolder(folder); setFolderMenuOpen(null) }}><span>[create sub-folder]</span><kbd>s</kbd></button><button role="menuitem" aria-label="Create note here" onClick={() => { createNote(folder); setFolderMenuOpen(null) }}><span>[create note here]</span><kbd>n</kbd></button><button role="menuitem" aria-label={hiddenFolders.includes(folder) ? 'Show in sidebar' : 'Hide from sidebar'} onClick={() => { toggleFolderHidden(folder); setFolderMenuOpen(null) }}><span>{hiddenFolders.includes(folder) ? '[show in sidebar]' : '[hide from sidebar]'}</span><kbd>v</kbd></button><button role="menuitem" aria-label="Rename folder" onClick={() => { renameFolder(folder); setFolderMenuOpen(null) }}><span>[rename folder]</span><kbd>r</kbd></button><button role="menuitem" aria-label="Present folder" disabled={!notes.some((note) => note.deletedAt === undefined && (showHidden || !note.hidden) && note.folder === folder)} onClick={() => { presentFolder(folder); setFolderMenuOpen(null) }}><span>[present folder]</span><kbd>p</kbd></button><button role="menuitem" className="danger" aria-label="Delete folder" onClick={() => { deleteFolder(folder); setFolderMenuOpen(null) }}><span>[delete folder]</span><kbd>d</kbd></button></div>}</div></div>})}
           {!visibleFolders.length && (query.trim() ? <p className="empty-folders">No matching folders.</p> : <div className="empty-folders-cta"><p>No folders yet.</p><button type="button" className="primary-button" data-tooltip="Create folder (Shift+D / a)" aria-label="Add new folder" onClick={() => addFolder()}>[add new folder]</button></div>)}
         </div>
-        <div className="sidebar-foot"><div className="mobile-sidebar-tools"><button type="button" className="mini-button" aria-label="Reset workspace layout" onClick={() => { handleResetLayout(); setMobileNav(false) }}>[reset layout]</button><button type="button" className="mini-button" aria-label="Open keyboard shortcuts" onClick={() => { setMobileNav(false); setKeybindHelp(true) }}>[shortcuts]</button></div><button className="changelog-link" data-tooltip={changelogOpen ? 'Back to notes (Shift+R / Esc)' : 'Release notes (Shift+R)'} aria-label={changelogOpen ? 'Back to notes' : 'Open changelog'} onClick={() => { setChangelogOpen((open) => !open); setMobileNav(false) }}><span>{changelogOpen ? renderMnemonicLabel('return') : renderMnemonicLabel('releases')}</span><span>v{APP_VERSION}</span></button><a className="repo-link" href="https://github.com/syntaxboybe/terminote" target="_blank" rel="noopener noreferrer" data-tooltip="Open source on GitHub" aria-label="GitHub repository (open source)"><span>[github]</span><span>contribute</span></a><span className="copyright">© {new Date().getFullYear()} syntaxboybe</span></div>
+        <div className="sidebar-foot"><div className="mobile-sidebar-tools"><button type="button" className="mini-button" aria-label="Open sync and agent bridge" onClick={() => { setMobileNav(false); setSyncModalOpen(true) }}>[sync]</button><button type="button" className="mini-button" aria-label="Reset workspace layout" onClick={() => { handleResetLayout(); setMobileNav(false) }}>[reset layout]</button><button type="button" className="mini-button" aria-label="Open keyboard shortcuts" onClick={() => { setMobileNav(false); setKeybindHelp(true) }}>[shortcuts]</button></div><button className="changelog-link" data-tooltip={changelogOpen ? 'Back to notes (Shift+R / Esc)' : 'Release notes (Shift+R)'} aria-label={changelogOpen ? 'Back to notes' : 'Open changelog'} onClick={() => { setChangelogOpen((open) => !open); setMobileNav(false) }}><span>{changelogOpen ? renderMnemonicLabel('return') : renderMnemonicLabel('releases')}</span><span>v{APP_VERSION}</span></button><a className="repo-link" href="https://github.com/syntaxboybe/terminote" target="_blank" rel="noopener noreferrer" data-tooltip="Open source on GitHub" aria-label="GitHub repository (open source)"><span>[github]</span><span>contribute</span></a><span className="copyright">© {new Date().getFullYear()} syntaxboybe</span></div>
       </aside>,
       mobileNav ? 'open' : '',
     )
@@ -2169,6 +2398,7 @@ function App() {
           <div className={`theme-picker ${themeMenuOpen ? 'open' : ''}`}><button className="theme-trigger" data-tooltip="Choose theme & corner radius (Shift+P)" aria-label="Choose theme" aria-expanded={themeMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); if (!themeMenuOpen) setCustomRadiusInput(String(radiusPx)); setThemeMenuOpen((value) => !value) }}>{renderMnemonicLabel('palette')}</button>{themeMenuOpen && <div className="theme-menu"><div className="theme-menu-list" role="menu" aria-label="Choose theme">{themes.map((item, index) => <button key={item.value} className={theme === item.value ? 'selected' : ''} role="menuitem" aria-label={item.label} onClick={() => { setTheme(item.value); setThemeMenuOpen(false) }}><span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div><div className="menu-separator" role="separator" /><div className="radius-picker" role="group" aria-label="Corner radius"><div className="radius-picker-head"><span>CORNER RADIUS</span><span>{radiusPx}px</span></div><div className="radius-presets">{RADIUS_PRESETS.map((preset) => <button key={preset.id} type="button" className={radiusPx === preset.px ? 'selected' : ''} aria-label={`Corner radius: ${preset.label} (${preset.px}px)`} aria-pressed={radiusPx === preset.px} onClick={() => { setRadiusPx(preset.px); setCustomRadiusInput(String(preset.px)) }}>{`[${preset.label} ${preset.px}px]`}</button>)}</div><form className="radius-custom-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const next = clampRadius(customRadiusInput); setRadiusPx(next); setCustomRadiusInput(String(next)) }}><input type="number" min={MIN_RADIUS} max={MAX_RADIUS} step={1} aria-label="Custom corner radius in pixels" placeholder="0-16 px" value={customRadiusInput} onChange={(event) => setCustomRadiusInput(event.target.value)} /><button type="submit" aria-label="Apply custom corner radius" className={!RADIUS_PRESETS.some((preset) => preset.px === radiusPx) ? 'selected' : ''}>[apply]</button></form></div></div>}</div>
           <div className={`font-picker ${fontMenuOpen ? 'open' : ''}`}><button className="font-trigger" data-tooltip="Choose font (Shift+O)" aria-label="Choose font" aria-expanded={fontMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); if (!fontMenuOpen) setCustomFontInput(fontPref.kind === 'custom' ? fontPref.name : ''); setFontMenuOpen(!fontMenuOpen) }}>{renderMnemonicLabel('font', 1)}</button>{fontMenuOpen && <div className="font-menu"><div className="font-menu-list" role="menu" aria-label="Choose font">{FONT_PRESETS.map((item, index) => <button key={item.id} className={fontPref.kind === 'preset' && fontPref.id === item.id ? 'selected' : ''} role="menuitem" aria-label={item.label} style={{ fontFamily: item.stack }} onClick={() => { setFontPref({ kind: 'preset', id: item.id }); setFontMenuOpen(false); document.querySelector<HTMLElement>('.font-trigger')?.focus() }}><span>{`[${item.label.toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div><div className="menu-separator" role="separator" /><form className="font-custom-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const safeName = sanitizeCustomFontName(customFontInput); if (!safeName) return; setFontPref({ kind: 'custom', name: safeName }); setCustomFontInput(safeName); setFontMenuOpen(false); document.querySelector<HTMLElement>('.font-trigger')?.focus() }}><input type="text" aria-label="Custom font family" placeholder="Custom font..." value={customFontInput} onChange={(event) => setCustomFontInput(event.target.value)} /><button type="submit" aria-label="Apply custom font" className={fontPref.kind === 'custom' ? 'selected' : ''}>[apply]</button></form></div>}</div>
           <div className="backup-menu-wrap"><button className="kebab-button backup-menu-trigger" data-tooltip="Import and export (Shift+I)" aria-label="Import and export" aria-expanded={backupMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((open) => !open) }}>{renderMnemonicLabel('io')}</button>{backupMenuOpen && <div className="action-menu backup-menu" role="menu" aria-label="Import and export"><button role="menuitem" aria-label="Export Markdown ZIP" onClick={() => { exportMarkdownZip(); setBackupMenuOpen(false) }}><span>[export markdown zip]</span><kbd>1</kbd></button><label className="backup-import" role="menuitem" aria-label="Import Markdown files" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import markdown files]</span><kbd>2</kbd><input aria-label="Choose Markdown files" type="file" accept=".md,.zip,text/markdown,text/plain,application/zip" multiple onChange={(event) => { importMarkdownFiles(event); setBackupMenuOpen(false) }} /></label><div className="menu-separator" role="separator" /><button role="menuitem" aria-label="Export JSON backup" onClick={() => { exportNotes(); setBackupMenuOpen(false) }}><span>[export json backup]</span><kbd>3</kbd></button><label className="backup-import" role="menuitem" aria-label="Import JSON backup" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import json backup]</span><kbd>4</kbd><input aria-label="Choose JSON backup" type="file" accept="application/json" onChange={(event) => { importNotes(event); setBackupMenuOpen(false) }} /></label></div>}</div>
+          <button className={`text-button sync-button ${syncMode !== 'browser' ? 'active' : ''}`} data-tooltip="Sync & agent bridge (Shift+Y)" aria-label="Sync and agent bridge" onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setSyncModalOpen(true) }}>{syncMode === 'folder' ? renderMnemonicLabel('sync: folder', 1) : syncMode === 'bridge' ? renderMnemonicLabel('sync: live', 1) : renderMnemonicLabel('sync', 1)}</button>
           <button className="primary-button" data-tooltip="New note (Shift+N)" aria-label="New note" onClick={() => createNote()}>{renderMnemonicLabel('new')}</button>
         </div>
       </header>
@@ -2206,8 +2436,27 @@ function App() {
       )}
       {confirmation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmation(null) }}><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-copy"><p className="modal-eyebrow">confirmation required</p><h2 id="confirm-title">{confirmation.title}</h2><p>{confirmation.message}</p></div><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setConfirmation(null)}><span>[cancel]</span><kbd>n</kbd></button><button className="modal-confirm" aria-label={confirmation.confirmLabel} onClick={() => { confirmation.onConfirm(); setConfirmation(null) }}><span>{`[${confirmation.confirmLabel.toLowerCase()}]`}</span><kbd>y</kbd></button></div></section></div>}
       {renameTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRenameTarget(null) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="rename-title">Rename folder</h2><p>{renameTarget.includes('/') ? `Choose a new name inside ${renameTarget.slice(0, renameTarget.lastIndexOf('/'))}.` : 'Choose a new name for this folder.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitRename() } if (event.key === 'Escape') setRenameTarget(null) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setRenameTarget(null)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label="Rename folder" onClick={submitRename}><span>[rename folder]</span><kbd>enter</kbd></button></div></section></div>}
-      {keybindHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeybindHelp(false) }}><section className="keybind-modal" role="dialog" aria-modal="true" aria-labelledby="keybind-title" onKeyDown={(event) => { if (event.key === 'Escape') setKeybindHelp(false) }}><div className="modal-copy"><p className="modal-eyebrow">terminal workflow</p><h2 id="keybind-title">Keyboard shortcuts</h2><p>Shortcuts are case-insensitive. Press lowercase keys; Shift is not required. Normal mode controls panes, Insert mode lets you type.</p></div><div className="keybind-list"><span><kbd>Esc</kbd></span><span>Enter Normal mode</span><span><kbd>i</kbd> or <kbd>I</kbd> / click editor</span><span>Enter Insert mode</span><span><kbd>h</kbd> / <kbd>←</kbd> · <kbd>l</kbd> / <kbd>→</kbd></span><span>Focus previous / next pane or modal action</span><span><kbd>|</kbd> or <kbd>\</kbd> · <kbd>-</kbd></span><span>Split focused pane right / down</span><span><kbd>z</kbd> · <kbd>q</kbd></span><span>Zoom focused pane / close focused pane</span><span><kbd>w</kbd></span><span>Open / close pane actions menu</span><span><kbd>[</kbd> / <kbd>]</kbd> · <kbd>Shift ←</kbd> / <kbd>Shift →</kbd></span><span>Shrink / grow focused pane</span><span><kbd>=</kbd></span><span>Reset pane layout</span><span><kbd>j</kbd> / <kbd>↓</kbd> · <kbd>k</kbd> / <kbd>↑</kbd></span><span>Move down / up through notes, folders, or split panes</span><span><kbd>Enter</kbd> / <kbd>e</kbd></span><span>Edit selected note</span><span><kbd>p</kbd> or <kbd>P</kbd></span><span>Preview selected note</span><span><kbd>Shift V</kbd></span><span>Present current note as slides</span><span><kbd>Shift E</kbd></span><span>Present folder notes as slides (or Empty Trash in Trash)</span><span><kbd>Shift S</kbd></span><span>Focus note status (use ← / → to change)</span><span><kbd>n</kbd> or <kbd>N</kbd></span><span>New note</span><span><kbd>d</kbd> or <kbd>D</kbd></span><span>Delete selected note(s) or focused folder</span><span><kbd>x</kbd> / <kbd>Space</kbd></span><span>Toggle note in bulk selection (note list)</span><span><kbd>m</kbd></span><span>Open / close folder actions menu</span><span><kbd>a</kbd> / <kbd>s</kbd> / <kbd>r</kbd> / <kbd>v</kbd> / <kbd>.</kbd></span><span>Folder: new / sub-folder / rename / hide / toggle hidden</span><span><kbd>y</kbd> / <kbd>n</kbd></span><span>Confirm / cancel in confirmation dialog</span><span><kbd>/</kbd> or <kbd>Ctrl K</kbd></span><span>Focus search</span><span><kbd>Shift + highlighted letter</kbd></span><span>Trigger topbar, sidebar &amp; list buttons (F/M/W/H/P/O/I/N/A/T/U/D/R/E/C/L/B)</span><span><kbd>?</kbd> or <kbd>Shift H</kbd></span><span>Show this help</span></div><div className="modal-actions"><button className="modal-confirm" aria-label="Close" onClick={() => setKeybindHelp(false)}><span>[close]</span><kbd>esc</kbd></button></div></section></div>}
+      {keybindHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeybindHelp(false) }}><section className="keybind-modal" role="dialog" aria-modal="true" aria-labelledby="keybind-title" onKeyDown={(event) => { if (event.key === 'Escape') setKeybindHelp(false) }}><div className="modal-copy"><p className="modal-eyebrow">terminal workflow</p><h2 id="keybind-title">Keyboard shortcuts</h2><p>Shortcuts are case-insensitive. Press lowercase keys; Shift is not required. Normal mode controls panes, Insert mode lets you type.</p></div><div className="keybind-list"><span><kbd>Esc</kbd></span><span>Enter Normal mode</span><span><kbd>i</kbd> or <kbd>I</kbd> / click editor</span><span>Enter Insert mode</span><span><kbd>h</kbd> / <kbd>←</kbd> · <kbd>l</kbd> / <kbd>→</kbd></span><span>Focus previous / next pane or modal action</span><span><kbd>|</kbd> or <kbd>\</kbd> · <kbd>-</kbd></span><span>Split focused pane right / down</span><span><kbd>z</kbd> · <kbd>q</kbd></span><span>Zoom focused pane / close focused pane</span><span><kbd>w</kbd></span><span>Open / close pane actions menu</span><span><kbd>[</kbd> / <kbd>]</kbd> · <kbd>Shift ←</kbd> / <kbd>Shift →</kbd></span><span>Shrink / grow focused pane</span><span><kbd>=</kbd></span><span>Reset pane layout</span><span><kbd>j</kbd> / <kbd>↓</kbd> · <kbd>k</kbd> / <kbd>↑</kbd></span><span>Move down / up through notes, folders, or split panes</span><span><kbd>Enter</kbd> / <kbd>e</kbd></span><span>Edit selected note</span><span><kbd>p</kbd> or <kbd>P</kbd></span><span>Preview selected note</span><span><kbd>Shift V</kbd></span><span>Present current note as slides</span><span><kbd>Shift E</kbd></span><span>Present folder notes as slides (or Empty Trash in Trash)</span><span><kbd>Shift S</kbd></span><span>Focus note status (use ← / → to change)</span><span><kbd>n</kbd> or <kbd>N</kbd></span><span>New note</span><span><kbd>d</kbd> or <kbd>D</kbd></span><span>Delete selected note(s) or focused folder</span><span><kbd>x</kbd> / <kbd>Space</kbd></span><span>Toggle note in bulk selection (note list)</span><span><kbd>m</kbd></span><span>Open / close folder actions menu</span><span><kbd>a</kbd> / <kbd>s</kbd> / <kbd>r</kbd> / <kbd>v</kbd> / <kbd>.</kbd></span><span>Folder: new / sub-folder / rename / hide / toggle hidden</span><span><kbd>y</kbd> / <kbd>n</kbd></span><span>Confirm / cancel in confirmation dialog</span><span><kbd>/</kbd> or <kbd>Ctrl K</kbd></span><span>Focus search</span><span><kbd>Shift Y</kbd></span><span>Open Sync &amp; Agent Bridge (local vault + MCP)</span><span><kbd>Shift + highlighted letter</kbd></span><span>Trigger topbar, sidebar &amp; list buttons (F/M/W/H/P/O/I/Y/N/A/T/U/D/R/E/C/L/B)</span><span><kbd>?</kbd> or <kbd>Shift H</kbd></span><span>Show this help</span></div><div className="modal-actions"><button className="modal-confirm" aria-label="Close" onClick={() => setKeybindHelp(false)}><span>[close]</span><kbd>esc</kbd></button></div></section></div>}
       {newFolderOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setNewFolderOpen(false) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="new-folder-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="new-folder-title">{newFolderParent ? 'Create sub-folder' : 'Create folder'}</h2><p>{newFolderParent ? `New folder inside ${newFolderParent}.` : 'Give your new folder a clear name.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={newFolderValue} placeholder="e.g. Research" onChange={(event) => setNewFolderValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') submitNewFolder(); if (event.key === 'Escape') setNewFolderOpen(false) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setNewFolderOpen(false)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label={newFolderParent ? 'Create sub-folder' : 'Create folder'} onClick={submitNewFolder}><span>{newFolderParent ? '[create sub-folder]' : '[create folder]'}</span><kbd>enter</kbd></button></div></section></div>}
+      {syncModalOpen && (
+        <SyncModal
+          mode={syncMode}
+          folderName={vaultFolderName}
+          folderSupported={supportsLocalFolderVault()}
+          bridgeUrl={bridgeConfig.url}
+          bridgeToken={bridgeConfig.token}
+          bridgeStatus={bridgeStatus}
+          lastSyncedAt={lastSyncedAt}
+          syncBusy={syncBusy}
+          syncError={syncError}
+          onClose={() => setSyncModalOpen(false)}
+          onConnectFolder={handleConnectFolder}
+          onConnectBridge={(url, token) => startBridgeConnection(url, token, true)}
+          onTestBridge={handleTestBridge}
+          onSyncNow={handleSyncNow}
+          onDisconnect={handleDisconnectSync}
+        />
+      )}
       {presentingState && (() => {
         const deckNotes = presentingState.noteIds
           .map((id) => notes.find((item) => item.id === id && item.deletedAt === undefined))

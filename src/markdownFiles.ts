@@ -11,7 +11,7 @@ export function safeFileSegment(value: string) {
 }
 
 export function noteToMarkdown(note: Note) {
-  const metadata = {
+  const metadata: Record<string, unknown> = {
     terminote: 1,
     id: note.id,
     title: note.title,
@@ -21,6 +21,8 @@ export function noteToMarkdown(note: Note) {
     createdAt: note.createdAt,
     updatedAt: note.updatedAt,
   }
+  if (note.hidden) metadata.hidden = true
+  if (typeof note.deletedAt === 'number') metadata.deletedAt = note.deletedAt
   return `---\n${Object.entries(metadata).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n')}\n---\n\n# ${note.title || 'Untitled note'}\n\n${note.body}`
 }
 
@@ -49,7 +51,7 @@ export function markdownToNote(text: string, filename: string, id: string, fallb
   }
   const tags = Array.isArray(metadata.tags) && metadata.tags.every((tag) => typeof tag === 'string') ? metadata.tags : []
   const status = statuses.includes(metadata.status as NoteStatus) ? metadata.status as NoteStatus : 'active'
-  return {
+  const note: Note = {
     id: typeof metadata.id === 'string' && metadata.id ? metadata.id : id,
     title,
     body,
@@ -59,6 +61,9 @@ export function markdownToNote(text: string, filename: string, id: string, fallb
     createdAt: typeof metadata.createdAt === 'number' ? metadata.createdAt : now,
     updatedAt: typeof metadata.updatedAt === 'number' ? metadata.updatedAt : now,
   }
+  if (metadata.hidden === true) note.hidden = true
+  if (typeof metadata.deletedAt === 'number') note.deletedAt = metadata.deletedAt
+  return note
 }
 
 export function uniqueArchivePath(path: string, used: Set<string>) {

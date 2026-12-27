@@ -1,0 +1,103 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import axe from 'axe-core'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+
+beforeEach(() => {
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+  localStorage.clear()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('SyncModal & Agent Bridge UI', () => {
+  it('opens via Shift+Y or [sync] button, switches agent MCP setup tabs, copies snippets, and passes axe audit', async () => {
+    const writeTextSpy = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextSpy },
+    })
+
+    render(<App />)
+
+    // Open via Shift+Y shortcut
+    fireEvent.keyDown(document, { key: 'Y', shiftKey: true })
+    const dialog = screen.getByRole('dialog', { name: 'Sync & Agent Bridge' })
+    expect(dialog).toBeTruthy()
+    expect(screen.getByText(/Browser storage only/i)).toBeTruthy()
+
+    // Switch setup tabs: Antigravity -> Claude Code -> Codex CLI
+    expect(dialog.textContent).toContain('mcpServers')
+    fireEvent.click(screen.getByRole('tab', { name: '[claude code]' }))
+    expect(dialog.textContent).toContain('claude mcp add terminote')
+    fireEvent.click(screen.getByRole('tab', { name: '[codex cli]' }))
+    expect(dialog.textContent).toContain('codex mcp add terminote')
+
+    // Copy snippet
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Codex CLI setup snippet' }))
+    await waitFor(() => expect(writeTextSpy).toHaveBeenCalledTimes(1))
+    expect(writeTextSpy.mock.calls[0][0]).toContain('codex mcp add terminote')
+
+    // Passes accessibility audit with 0 violations
+    expect((await axe.run(document.body)).violations).toEqual([])
+
+    // Escape closes modal cleanly
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Sync & Agent Bridge' })).toBeNull()
+  })
+
+  it('connects to localhost bridge from SyncModal and syncs remote agent notes into workspace', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/api/sync')) {
+        return new Response(JSON.stringify({
+          notes: [{
+            id: 'agent-note-1',
+            title: 'Created by Antigravity',
+            body: '- [ ] Review PR',
+            folder: 'Agents',
+            tags: ['mcp'],
+            status: 'active',
+            createdAt: 1000,
+            updatedAt: 2000,
+          }],
+          folders: ['Agents'],
+          revision: 1,
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (url.endsWith('/api/events')) {
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('event: connected\ndata: {"revision":1}\n\n'))
+          },
+        })
+        return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+      }
+      return new Response(JSON.stringify({ ok: true, vaultName: 'terminote-vault', version: '1.0.0' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sync and agent bridge' }))
+    const tokenInput = screen.getByLabelText('Bridge pairing token')
+    fireEvent.change(tokenInput, { target: { value: 'abc123token' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect local bridge' }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/Live bridge: connected/i)).toBeTruthy()
+    })
+
+    // Close modal and verify the agent's note & folder are live in Terminote
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Sync & Agent Bridge' })).toBeNull()
+    expect(screen.getByText('Created by Antigravity')).toBeTruthy()
+    expect(document.querySelector('button[data-folder-name="Agents"]')).toBeTruthy()
+  })
+})

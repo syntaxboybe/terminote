@@ -17,8 +17,10 @@
     "prebuild": "node scripts/sync-version.mjs",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "vitest run src",
+    "test": "vitest run src mcp",
     "test:e2e": "playwright test",
+    "mcp": "node mcp/server.mjs",
+    "bridge": "node mcp/bridge.mjs",
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check",
     "preview": "vite preview"
