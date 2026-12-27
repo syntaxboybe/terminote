@@ -232,4 +232,77 @@ describe('SlideDeck presentation overlay', () => {
     expect(screen.getByText('02 / 03')).toBeTruthy()
     expect(viewport.scrollTop).toBe(0)
   })
+
+  it('supports arrow keys, vim keys, Home/End, and Enter when selecting slides in the Slide overview grid', () => {
+    render(
+      <SlideDeck
+        deckTitle="Grid Nav Deck"
+        notes={[
+          {
+            id: 'g1',
+            title: 'Deck Cover',
+            body: '## Slide Two\nA\n## Slide Three\nB\n## Slide Four\nC',
+            tags: [],
+            statusLabel: 'Active',
+          },
+        ]}
+        images={{}}
+        onClose={vi.fn()}
+      />,
+    )
+
+    // Open overview grid with 'o' -> focuses current active slide card (Slide 1)
+    fireEvent.keyDown(window, { key: 'o' })
+    const cards = [...document.querySelectorAll<HTMLButtonElement>('.slide-overview-card')]
+    expect(cards).toHaveLength(4)
+    expect(document.activeElement).toBe(cards[0])
+
+    // Simulate a 2x2 grid layout via getBoundingClientRect so ArrowDown/ArrowUp jump rows
+    const rects = [
+      { top: 100, left: 0, width: 220, height: 112 },
+      { top: 100, left: 232, width: 220, height: 112 },
+      { top: 224, left: 0, width: 220, height: 112 },
+      { top: 224, left: 232, width: 220, height: 112 },
+    ]
+    cards.forEach((card, i) => {
+      vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+        ...rects[i],
+        right: rects[i].left + rects[i].width,
+        bottom: rects[i].top + rects[i].height,
+        x: rects[i].left,
+        y: rects[i].top,
+        toJSON: () => ({}),
+      })
+    })
+
+    // ArrowRight -> card 1 (Slide 2)
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(cards[1])
+
+    // ArrowDown -> jumps down one row to card 3 (Slide 4)
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(cards[3])
+
+    // ArrowLeft -> card 2 (Slide 3)
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(cards[2])
+
+    // ArrowUp -> jumps up one row to card 0 (Slide 1)
+    fireEvent.keyDown(window, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(cards[0])
+
+    // End -> card 3, Home -> card 0, l -> card 1
+    fireEvent.keyDown(window, { key: 'End' })
+    expect(document.activeElement).toBe(cards[3])
+    fireEvent.keyDown(window, { key: 'Home' })
+    expect(document.activeElement).toBe(cards[0])
+    fireEvent.keyDown(window, { key: 'l' })
+    expect(document.activeElement).toBe(cards[1])
+
+    // Enter selects focused slide (Slide 2) and closes overview grid
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(screen.queryByRole('region', { name: 'Slide overview' })).toBeNull()
+    expect(screen.getByText('02 / 04')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Slide Two' })).toBeTruthy()
+  })
 })

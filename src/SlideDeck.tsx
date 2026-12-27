@@ -114,6 +114,14 @@ export default function SlideDeck({
   }, [safeIndex, gridOpen])
 
   useEffect(() => {
+    if (!gridOpen) return
+    const cards = deckRef.current?.querySelectorAll<HTMLButtonElement>('.slide-overview-card')
+    const target = cards?.[safeIndex] ?? cards?.[0]
+    target?.focus()
+    target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [gridOpen, safeIndex])
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return
 
@@ -170,7 +178,48 @@ export default function SlideDeck({
         return
       }
 
-      if (gridOpen) return
+      if (gridOpen) {
+        const cards = [...(deckRef.current?.querySelectorAll<HTMLButtonElement>('.slide-overview-card') ?? [])]
+        if (!cards.length) return
+        const activeCardIdx = cards.indexOf(document.activeElement as HTMLButtonElement)
+        const currentIdx = activeCardIdx >= 0 ? activeCardIdx : safeIndex
+
+        if (key === 'Enter' || key === ' ') {
+          if (document.activeElement instanceof HTMLButtonElement && activeCardIdx < 0) return
+          event.preventDefault()
+          event.stopPropagation()
+          goToSlide(currentIdx)
+          setGridOpen(false)
+          deckRef.current?.focus()
+          return
+        }
+
+        const isNavKey =
+          key === 'ArrowRight' || key === 'ArrowLeft' || key === 'ArrowDown' || key === 'ArrowUp'
+          || key === 'Home' || key === 'End'
+          || lower === 'h' || lower === 'j' || lower === 'k' || lower === 'l'
+        if (!isNavKey) return
+
+        event.preventDefault()
+        event.stopPropagation()
+
+        const firstRect = cards[0].getBoundingClientRect()
+        const cols = firstRect.width > 0
+          ? Math.max(1, cards.filter((card) => Math.abs(card.getBoundingClientRect().top - firstRect.top) <= 4).length)
+          : 1
+
+        let nextIdx = currentIdx
+        if (key === 'ArrowRight' || lower === 'l') nextIdx = Math.min(cards.length - 1, currentIdx + 1)
+        else if (key === 'ArrowLeft' || lower === 'h') nextIdx = Math.max(0, currentIdx - 1)
+        else if (key === 'ArrowDown' || lower === 'j') nextIdx = Math.min(cards.length - 1, currentIdx + cols)
+        else if (key === 'ArrowUp' || lower === 'k') nextIdx = Math.max(0, currentIdx - cols)
+        else if (key === 'Home') nextIdx = 0
+        else if (key === 'End') nextIdx = cards.length - 1
+
+        cards[nextIdx]?.focus()
+        cards[nextIdx]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+        return
+      }
 
       if (key === ' ' && document.activeElement instanceof HTMLButtonElement) {
         return
