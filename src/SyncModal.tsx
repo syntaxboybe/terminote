@@ -32,7 +32,7 @@ const AGENT_SNIPPETS: Record<AgentTab, { label: string; format: string; wrap: bo
     label: 'Antigravity',
     format: 'mcp_config.json',
     wrap: false,
-    hint: 'Add to your Antigravity MCP server config (~/.gemini/antigravity/mcp_config.json):',
+    hint: 'Add to your Antigravity MCP server config (~/.gemini/config/mcp_config.json):',
     code: `{
   "mcpServers": {
     "terminote": {
