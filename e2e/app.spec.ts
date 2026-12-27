@@ -162,6 +162,14 @@ test('present view scrolls long note content cleanly without cropping behind the
   const dialog = page.getByRole('dialog', { name: 'Presenting: Long presentation note' })
   await expect(dialog).toBeVisible()
 
+  // Present view text content is left-aligned (even on cover / single-slide notes)
+  const alignments = await dialog.evaluate((el) => ({
+    canvas: getComputedStyle(el.querySelector('.slide-canvas')!).textAlign,
+    markdown: getComputedStyle(el.querySelector('.slide-markdown')!).textAlign,
+  }))
+  expect(alignments.canvas).toBe('left')
+  expect(alignments.markdown).toBe('left')
+
   const viewport = dialog.locator('.slide-deck-viewport')
   const metrics = await viewport.evaluate((el) => ({
     clientHeight: el.clientHeight,
