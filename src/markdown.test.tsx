@@ -38,3 +38,45 @@ describe('renderMarkdown fenced code blocks', () => {
     expect(block?.querySelector('code')?.textContent).toBe('{"a": 1}\n')
   })
 })
+
+describe('renderMarkdown lists, task checklists, links, and dividers', () => {
+  it('renders task checklists, nested bullet & ordered lists, horizontal rules, strikethrough, and safe links', () => {
+    const md = [
+      'November 9, 2026',
+      '',
+      '- [x] Service Record',
+      '  - Visit [DILG FTA](https://fta.dilg.gov.ph/) or (https://fta.dilg.gov.ph/)',
+      '  - Unsafe [xss](javascript:alert(1)) stays plain text',
+      '- [ ] Pending ~~old~~ item',
+      '',
+      '___',
+      '',
+      '1. Step one',
+      '2. Step two',
+    ].join('\n')
+
+    const { container } = render(<article>{renderMarkdown(md)}</article>)
+
+    // Task items render inside semantic <ul> with checked/unchecked states
+    const taskItems = container.querySelectorAll('ul.md-list li.md-task-item')
+    expect(taskItems).toHaveLength(2)
+    expect(taskItems[0].className).toContain('is-checked')
+    expect(taskItems[0].textContent).toContain('Service Record')
+    expect(taskItems[1].className).not.toContain('is-checked')
+    expect(taskItems[1].querySelector('del')?.textContent).toBe('old')
+
+    // Nested bullet list rendered cleanly with safe links (no javascript: href)
+    const links = [...container.querySelectorAll('a')]
+    expect(links).toHaveLength(2)
+    expect(links[0].getAttribute('href')).toBe('https://fta.dilg.gov.ph/')
+    expect(links[0].textContent).toBe('DILG FTA')
+    expect(links[1].getAttribute('href')).toBe('https://fta.dilg.gov.ph/')
+    expect(container.querySelector('a[href^="javascript:"]')).toBeNull()
+
+    // Horizontal rule & ordered list
+    expect(container.querySelector('hr.md-hr')).toBeTruthy()
+    const orderedItems = container.querySelectorAll('ol.md-list-ordered > li')
+    expect(orderedItems).toHaveLength(2)
+    expect(orderedItems[0].textContent).toBe('Step one')
+  })
+})

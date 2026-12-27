@@ -129,4 +129,47 @@ describe('dynamic table paste, auto-nowrap, preview styles, and copy', () => {
       ].join('\n'))
     })
   })
+
+  it('converts copied rich HTML checklists, nested bullets, links, and dividers into clean Markdown and renders them in Preview', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
+    render(<App />)
+
+    const bodyInput = screen.getByRole('textbox', { name: 'Note body' }) as HTMLTextAreaElement
+    const richHtml = `
+      <div>
+        <p>November 9, 2026</p>
+        <div role="checkbox" aria-checked="true">Service Record</div>
+        <ul>
+          <li>Provide automatic generation via <a href="https://fta.dilg.gov.ph/">DILG FTA</a>.</li>
+        </ul>
+        <hr />
+        <div role="checkbox" aria-checked="false">Pending follow-up</div>
+      </div>
+    `
+
+    fireEvent.paste(bodyInput, {
+      clipboardData: {
+        items: [],
+        files: [],
+        getData: (type: string) => (type === 'text/html' ? richHtml : 'November 9, 2026\n\nService Record'),
+      },
+    })
+
+    await waitFor(() => {
+      expect(bodyInput.value).toContain('- [x] Service Record')
+      expect(bodyInput.value).toContain('- Provide automatic generation via [DILG FTA](https://fta.dilg.gov.ph/).')
+      expect(bodyInput.value).toContain('___')
+      expect(bodyInput.value).toContain('- [ ] Pending follow-up')
+    })
+    expect(screen.getByText(/Formatting adapted/)).toBeTruthy()
+
+    // Switch to Preview and verify rendered checkboxes, bullets, divider, clickable link, and zero axe violations
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    const preview = document.querySelector<HTMLElement>('.markdown-preview')!
+    expect(preview.querySelectorAll('li.md-task-item')).toHaveLength(2)
+    expect(preview.querySelector('li.md-task-item.is-checked')?.textContent).toContain('Service Record')
+    expect(preview.querySelector('a')?.getAttribute('href')).toBe('https://fta.dilg.gov.ph/')
+    expect(preview.querySelector('hr.md-hr')).toBeTruthy()
+    expect((await axe.run(document.body)).violations).toEqual([])
+  })
 })

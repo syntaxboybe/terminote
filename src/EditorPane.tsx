@@ -5,6 +5,7 @@ import { copyImageToClipboard } from './imageStore'
 import { renderMarkdown } from './markdown'
 import { convertClipboardToTable, hasMarkdownTable } from './markdownTables'
 import type { TableStyle } from './markdownTables'
+import { convertClipboardToMarkdown } from './clipboardMarkdown'
 import { extractImageRefs, formatImageMarkdown, insertImageMarkdown } from './noteImages'
 import type { MarkdownImageRef, StoredImage } from './noteImages'
 import { normalizeTags } from './tags'
@@ -182,14 +183,29 @@ export default function EditorPane({
     const html = event.clipboardData?.getData('text/html') ?? ''
     const plain = event.clipboardData?.getData('text/plain') ?? ''
     const adaptedTable = convertClipboardToTable(html, plain)
-    if (!adaptedTable) return
+    if (adaptedTable) {
+      event.preventDefault()
+      const textarea = bodyInputRef.current
+      const start = textarea ? textarea.selectionStart : note.body.length
+      const end = textarea ? textarea.selectionEnd : note.body.length
+      const { body, cursor } = insertImageMarkdown(note.body, start, end, adaptedTable)
+      onUpdateNote(note.id, { body })
+      showImageNotice('Table adapted')
+      window.setTimeout(() => {
+        bodyInputRef.current?.setSelectionRange(cursor, cursor)
+      }, 0)
+      return
+    }
+    const adaptedMarkdown = convertClipboardToMarkdown(html, plain)
+    if (!adaptedMarkdown) return
     event.preventDefault()
     const textarea = bodyInputRef.current
     const start = textarea ? textarea.selectionStart : note.body.length
     const end = textarea ? textarea.selectionEnd : note.body.length
-    const { body, cursor } = insertImageMarkdown(note.body, start, end, adaptedTable)
-    onUpdateNote(note.id, { body })
-    showImageNotice('Table adapted')
+    const nextBody = `${note.body.slice(0, start)}${adaptedMarkdown}${note.body.slice(end)}`
+    const cursor = start + adaptedMarkdown.length
+    onUpdateNote(note.id, { body: nextBody })
+    showImageNotice('Formatting adapted')
     window.setTimeout(() => {
       bodyInputRef.current?.setSelectionRange(cursor, cursor)
     }, 0)
