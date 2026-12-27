@@ -22,8 +22,11 @@ export default function Changelog({ version }: ChangelogProps) {
           <h2>v{version} <span>Beta 7</span></h2>
           <time dateTime="2026-12-27">December 27, 2026</time>
         </div>
-        <p>December 27 beta of Terminote: dynamic theme-aware brand logo &amp; favicon, rich clipboard paste adaptation &amp; enhanced Markdown rendering, scrollable long slides in present view, and a full mobile responsiveness overhaul.</p>
+        <p>December 27 beta of Terminote: hybrid local Markdown vault &amp; AI agent MCP bridge (Antigravity, Claude Code, Codex CLI), dynamic theme-aware brand logo &amp; favicon, rich clipboard paste adaptation, left-aligned scrollable slides with 2D overview navigation, and a full mobile responsiveness overhaul.</p>
         <ul>
+          <li>Added Hybrid Local Markdown Vault &amp; Agent MCP Bridge ([sync] / Shift+Y): sync real folder-mirrored .md files directly in Chromium via File System Access API or connect to the optional localhost SSE bridge (mcp/bridge.mjs) in Chromium &amp; Firefox for instant live updates.</li>
+          <li>Added a zero-dependency Node.js MCP server (mcp/server.mjs) exposing 10 note &amp; folder tools (list, search, read, create, update, append, status, soft-trash, and folders) with copy-ready setup snippets for Antigravity, Claude Code, and Codex CLI.</li>
+          <li>Left-aligned Present view slide layouts for consistent readability and added 2D Arrow/vim (h/j/k/l)/Home/End/Enter keyboard navigation inside the Slide overview grid.</li>
           <li>Added smart rich-paste conversion for copied checklists, nested bullet/numbered lists, bold/italic/strikethrough, safe links, headings, and dividers from external sites/apps, plus full terminal-styled task checkboxes, nested lists, clickable links, and horizontal rules in Preview &amp; Slides.</li>
           <li>Fixed long slides cropping behind the HUD in Present view with smooth vertical scrolling, bottom clearance, scroll reset on slide change, and scroll-aware ArrowDown/ArrowUp/j/k/PageDown/PageUp navigation.</li>
           <li>Replaced the static PNG topbar logo with a theme-aware inline SVG using live CSS palette variables (--green, --black, --green-dim, --radius) and dynamically synced the browser tab favicon and theme-color across Terminal, Catppuccin, Rosé Pine, Nord, and Dracula.</li>
