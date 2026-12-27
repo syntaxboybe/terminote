@@ -25,9 +25,13 @@ type SyncModalProps = {
 
 type AgentTab = 'antigravity' | 'claude' | 'codex'
 
-const AGENT_SNIPPETS: Record<AgentTab, { label: string; hint: string; code: string }> = {
+const AGENT_TABS: AgentTab[] = ['antigravity', 'claude', 'codex']
+
+const AGENT_SNIPPETS: Record<AgentTab, { label: string; format: string; wrap: boolean; hint: string; code: string }> = {
   antigravity: {
     label: 'Antigravity',
+    format: 'mcp_config.json',
+    wrap: false,
     hint: 'Add to your Antigravity MCP server config (~/.gemini/antigravity/mcp_config.json):',
     code: `{
   "mcpServers": {
@@ -40,11 +44,15 @@ const AGENT_SNIPPETS: Record<AgentTab, { label: string; hint: string; code: stri
   },
   claude: {
     label: 'Claude Code',
+    format: 'cli',
+    wrap: true,
     hint: 'Register once via Claude Code CLI:',
     code: 'claude mcp add terminote -- node /path/to/terminote/mcp/server.mjs --vault ~/terminote-vault',
   },
   codex: {
     label: 'Codex CLI',
+    format: 'cli',
+    wrap: true,
     hint: 'Register once via OpenAI Codex CLI:',
     code: 'codex mcp add terminote -- node /path/to/terminote/mcp/server.mjs --vault ~/terminote-vault',
   },
@@ -138,9 +146,12 @@ export default function SyncModal({
           <p>Sync Terminote notes to a local Markdown vault so Antigravity, Claude Code, and Codex can read and write notes directly.</p>
         </div>
 
-        <div className={`sync-status-bar ${mode !== 'browser' ? 'active' : ''}`} role="status">
+        <div className={`sync-status-bar ${mode !== 'browser' ? 'active' : ''} sync-status-${mode === 'bridge' ? bridgeStatus : mode}`} role="status">
           <div className="sync-status-meta">
-            <strong>{statusText}</strong>
+            <span className="sync-status-line">
+              <i className="sync-status-dot" aria-hidden="true" />
+              <strong>{statusText}</strong>
+            </span>
             {lastSyncedAt && (
               <span>{`Last synced ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`}</span>
             )}
@@ -161,7 +172,7 @@ export default function SyncModal({
 
         <div className="sync-section">
           <div className="sync-section-head">
-            <h3>1. Local Folder Vault (Chromium · zero daemon)</h3>
+            <h3><span className="sync-step-badge">01</span> Local Folder Vault <span className="sync-section-meta">Chromium · zero daemon</span></h3>
             <button
               type="button"
               className="primary-button"
@@ -181,7 +192,7 @@ export default function SyncModal({
 
         <div className="sync-section">
           <div className="sync-section-head">
-            <h3>2. Localhost Live Bridge (Chromium + Firefox · instant SSE)</h3>
+            <h3><span className="sync-step-badge">02</span> Localhost Live Bridge <span className="sync-section-meta">Chromium + Firefox · instant SSE</span></h3>
           </div>
           <form className="sync-bridge-form" onSubmit={(event) => void handleBridgeSubmit(event)}>
             <label className="sync-field">
@@ -207,7 +218,7 @@ export default function SyncModal({
                 />
                 <button
                   type="button"
-                  className="mini-button"
+                  className="mini-button sync-toggle-token"
                   aria-label={showToken ? 'Hide pairing token' : 'Show pairing token'}
                   onClick={() => setShowToken((value) => !value)}
                 >
@@ -229,9 +240,9 @@ export default function SyncModal({
 
         <div className="sync-section">
           <div className="sync-section-head">
-            <h3>3. Agent MCP Setup</h3>
+            <h3><span className="sync-step-badge">03</span> Agent MCP Setup</h3>
             <div className="sync-agent-tabs" role="tablist" aria-label="Agent setup target">
-              {(['antigravity', 'claude', 'codex'] as AgentTab[]).map((tab) => (
+              {AGENT_TABS.map((tab, index) => (
                 <button
                   key={tab}
                   type="button"
@@ -239,6 +250,17 @@ export default function SyncModal({
                   aria-selected={agentTab === tab}
                   className={agentTab === tab ? 'active' : undefined}
                   onClick={() => setAgentTab(tab)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      const delta = event.key === 'ArrowRight' ? 1 : -1
+                      const nextTab = AGENT_TABS[(index + delta + AGENT_TABS.length) % AGENT_TABS.length]
+                      setAgentTab(nextTab)
+                      const buttons = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                      buttons?.[(index + delta + AGENT_TABS.length) % AGENT_TABS.length]?.focus()
+                    }
+                  }}
                 >
                   {`[${AGENT_SNIPPETS[tab].label.toLowerCase()}]`}
                 </button>
@@ -247,27 +269,33 @@ export default function SyncModal({
           </div>
           <p className="sync-hint">{activeSnippet.hint}</p>
           <div className="sync-code-box">
-            <pre><code>{activeSnippet.code}</code></pre>
-            <button
-              type="button"
-              className="mini-button"
-              aria-label={`Copy ${activeSnippet.label} setup snippet`}
-              onClick={() => void handleCopy(agentTab, activeSnippet.code)}
-            >
-              {copiedKey === agentTab ? '[copied]' : '[copy]'}
-            </button>
+            <div className="sync-code-head">
+              <span className="sync-code-label">{activeSnippet.format}</span>
+              <button
+                type="button"
+                className={`mini-button sync-copy-button ${copiedKey === agentTab ? 'copied' : ''}`}
+                aria-label={`Copy ${activeSnippet.label} setup snippet`}
+                onClick={() => void handleCopy(agentTab, activeSnippet.code)}
+              >
+                {copiedKey === agentTab ? '[copied]' : '[copy]'}
+              </button>
+            </div>
+            <pre className={activeSnippet.wrap ? 'sync-code-wrap' : undefined}><code>{activeSnippet.code}</code></pre>
           </div>
           <p className="sync-hint">Optional live push bridge command:</p>
           <div className="sync-code-box">
-            <pre><code>{BRIDGE_COMMAND}</code></pre>
-            <button
-              type="button"
-              className="mini-button"
-              aria-label="Copy bridge start command"
-              onClick={() => void handleCopy('bridge', BRIDGE_COMMAND)}
-            >
-              {copiedKey === 'bridge' ? '[copied]' : '[copy]'}
-            </button>
+            <div className="sync-code-head">
+              <span className="sync-code-label">bridge</span>
+              <button
+                type="button"
+                className={`mini-button sync-copy-button ${copiedKey === 'bridge' ? 'copied' : ''}`}
+                aria-label="Copy bridge start command"
+                onClick={() => void handleCopy('bridge', BRIDGE_COMMAND)}
+              >
+                {copiedKey === 'bridge' ? '[copied]' : '[copy]'}
+              </button>
+            </div>
+            <pre className="sync-code-wrap"><code>{BRIDGE_COMMAND}</code></pre>
           </div>
         </div>
 

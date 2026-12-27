@@ -192,3 +192,36 @@ test('present view scrolls long note content cleanly without cropping behind the
 
   await context.close()
 })
+
+test('Sync & Agent Bridge modal never overflows horizontally on Claude Code or Codex tabs', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const page = await context.newPage()
+  await page.goto(baseURL!)
+
+  await page.getByRole('button', { name: 'Sync and agent bridge' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Sync & Agent Bridge' })
+  await expect(dialog).toBeVisible()
+
+  for (const tabLabel of ['[antigravity]', '[claude code]', '[codex cli]']) {
+    await dialog.getByRole('tab', { name: tabLabel }).click()
+    const overflow = await dialog.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const closeBtn = el.querySelector<HTMLElement>('.modal-actions button')?.getBoundingClientRect()
+      const copyBtns = [...el.querySelectorAll<HTMLElement>('.sync-copy-button')].map((b) => b.getBoundingClientRect())
+      const tabRect = el.querySelector<HTMLElement>('.sync-agent-tabs')?.getBoundingClientRect()
+      return {
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        closeRightDiff: closeBtn ? closeBtn.right - rect.right : 0,
+        maxCopyRightDiff: Math.max(...copyBtns.map((r) => r.right - rect.right)),
+        tabRightDiff: tabRect ? tabRect.right - rect.right : 0,
+      }
+    })
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1)
+    expect(overflow.closeRightDiff).toBeLessThanOrEqual(0)
+    expect(overflow.maxCopyRightDiff).toBeLessThanOrEqual(0)
+    expect(overflow.tabRightDiff).toBeLessThanOrEqual(0)
+  }
+
+  await context.close()
+})

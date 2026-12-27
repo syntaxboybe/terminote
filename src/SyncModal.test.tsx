@@ -30,9 +30,10 @@ describe('SyncModal & Agent Bridge UI', () => {
     expect(dialog).toBeTruthy()
     expect(screen.getByText(/Browser storage only/i)).toBeTruthy()
 
-    // Switch setup tabs: Antigravity -> Claude Code -> Codex CLI
+    // Switch setup tabs via click and ArrowRight: Antigravity -> Claude Code -> Codex CLI
     expect(dialog.textContent).toContain('mcpServers')
-    fireEvent.click(screen.getByRole('tab', { name: '[claude code]' }))
+    const antigravityTab = screen.getByRole('tab', { name: '[antigravity]' })
+    fireEvent.keyDown(antigravityTab, { key: 'ArrowRight' })
     expect(dialog.textContent).toContain('claude mcp add terminote')
     fireEvent.click(screen.getByRole('tab', { name: '[codex cli]' }))
     expect(dialog.textContent).toContain('codex mcp add terminote')
