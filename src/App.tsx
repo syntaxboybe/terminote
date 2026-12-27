@@ -230,6 +230,7 @@ function App() {
   const vaultDirRef = useRef<VaultDirHandle | null>(null)
   const bridgeSubRef = useRef<{ close: () => void } | null>(null)
   const pendingDeletedIdsRef = useRef<Set<string>>(new Set())
+  const pendingDeletedFoldersRef = useRef<Set<string>>(new Set())
   const lastBridgeRevisionRef = useRef<number>(0)
   const syncingRef = useRef(false)
   const skipNextSyncPushRef = useRef(false)
@@ -361,25 +362,27 @@ function App() {
   }, [])
 
   const selected = notes.find((note) => note.id === selectedId)
-  const applySyncedState = useCallback((merged: { notes: Note[]; folders: string[]; revision?: number }, syncedDeletedIds: string[] = []) => {
+  const applySyncedState = useCallback((merged: { notes: Note[]; folders: string[]; revision?: number }, syncedDeletedIds: string[] = [], syncedDeletedFolders: string[] = []) => {
     for (const id of syncedDeletedIds) pendingDeletedIdsRef.current.delete(id)
+    for (const folder of syncedDeletedFolders) pendingDeletedFoldersRef.current.delete(folder)
     if (typeof merged.revision === 'number' && merged.revision > lastBridgeRevisionRef.current) {
       lastBridgeRevisionRef.current = merged.revision
     }
-    const normalizedFolders = normalizeFolderTree(merged.folders)
-    const notesChanged = JSON.stringify(merged.notes) !== JSON.stringify(notesRef.current)
+    const filteredNotes = merged.notes.filter((note) => !pendingDeletedIdsRef.current.has(note.id))
+    const normalizedFolders = normalizeFolderTree(merged.folders.filter((folder) => !pendingDeletedFoldersRef.current.has(folder)))
+    const notesChanged = JSON.stringify(filteredNotes) !== JSON.stringify(notesRef.current)
     const foldersChanged = JSON.stringify(normalizedFolders) !== JSON.stringify(foldersRef.current)
     if (notesChanged || foldersChanged) {
       skipNextSyncPushRef.current = true
     }
     if (notesChanged) {
-      notesRef.current = merged.notes
-      const persisted = persistNotes(localStorage, STORAGE_KEY, merged.notes)
+      notesRef.current = filteredNotes
+      const persisted = persistNotes(localStorage, STORAGE_KEY, filteredNotes)
       if (persisted.ok) {
-        noteBaselineRef.current = merged.notes
+        noteBaselineRef.current = filteredNotes
         setSaveState('saved')
       }
-      setNotes(merged.notes)
+      setNotes(filteredNotes)
     }
     if (foldersChanged) {
       foldersRef.current = normalizedFolders
@@ -397,12 +400,14 @@ function App() {
     setSyncBusy(true)
     try {
       const deletedIds = [...pendingDeletedIdsRef.current]
+      const deletedFolders = [...pendingDeletedFoldersRef.current]
       const merged = await syncDirectoryVault(dir, {
         notes: notesRef.current,
         folders: foldersRef.current,
         deletedNoteIds: deletedIds,
+        deletedFolders,
       })
-      applySyncedState(merged, deletedIds)
+      applySyncedState(merged, deletedIds, deletedFolders)
       setSyncError(null)
     } catch (error) {
       setSyncError(error instanceof Error ? error.message : 'Folder sync failed.')
@@ -418,14 +423,16 @@ function App() {
     setSyncBusy(true)
     try {
       const deletedIds = [...pendingDeletedIdsRef.current]
-      const merged = pullOnly && deletedIds.length === 0
+      const deletedFolders = [...pendingDeletedFoldersRef.current]
+      const merged = pullOnly && deletedIds.length === 0 && deletedFolders.length === 0
         ? await fetchBridgeState(url, token)
         : await syncBridgeState(url, token, {
             notes: notesRef.current,
             folders: foldersRef.current,
             deletedNoteIds: deletedIds,
+            deletedFolders,
           })
-      applySyncedState(merged, deletedIds)
+      applySyncedState(merged, deletedIds, deletedFolders)
       setSyncError(null)
     } catch (error) {
       setSyncError(error instanceof Error ? error.message : 'Bridge sync failed.')
@@ -1748,7 +1755,8 @@ function App() {
       confirmLabel: 'Move to Trash',
       onConfirm: () => {
         const replacementId = notes.find((item) => item.id !== noteId && item.deletedAt === undefined)?.id ?? ''
-        setNotes((all) => moveNoteToTrash(all, noteId))
+        const now = Date.now()
+        setNotes((all) => moveNoteToTrash(all, noteId, now).map((item) => item.id === noteId ? { ...item, updatedAt: Math.max(now, item.updatedAt + 1) } : item))
         if (selectedId === noteId) setSelectedId(replacementId)
         replaceDeletedNotesInEditors(new Set([noteId]), replacementId)
       },
@@ -1759,7 +1767,8 @@ function App() {
     const note = notes.find((item) => item.id === noteId)
     if (!note) return
     const missingFolder = Boolean(note.folder && !folders.includes(note.folder))
-    setNotes((all) => restoreNote(all, noteId, folders))
+    const now = Date.now()
+    setNotes((all) => restoreNote(all, noteId, folders).map((item) => item.id === noteId ? { ...item, updatedAt: Math.max(now, item.updatedAt + 1) } : item))
     if (missingFolder) alert('Original folder no longer exists. Note restored to All notes.')
     if (selectedId === noteId) setFolderFilter('All notes')
   }
@@ -1875,7 +1884,8 @@ function App() {
       onConfirm: () => {
         const idSet = new Set(ids)
         const replacementId = notes.find((item) => !idSet.has(item.id) && item.deletedAt === undefined)?.id ?? ''
-        setNotes((all) => moveNotesToTrash(all, ids))
+        const now = Date.now()
+        setNotes((all) => moveNotesToTrash(all, ids, now).map((item) => idSet.has(item.id) ? { ...item, updatedAt: Math.max(now, item.updatedAt + 1) } : item))
         if (idSet.has(selectedId)) setSelectedId(replacementId)
         replaceDeletedNotesInEditors(idSet, replacementId)
         clearBulkSelection()
@@ -1909,7 +1919,8 @@ function App() {
     if (!ids.length) return
     const idSet = new Set(ids)
     const missingFolders = notes.some((note) => idSet.has(note.id) && Boolean(note.folder) && !folders.includes(note.folder))
-    setNotes((all) => restoreNotes(all, ids, folders))
+    const now = Date.now()
+    setNotes((all) => restoreNotes(all, ids, folders).map((item) => idSet.has(item.id) ? { ...item, updatedAt: Math.max(now, item.updatedAt + 1) } : item))
     if (missingFolders) alert('Some original folders no longer exist. Those notes were restored to All notes.')
     clearBulkSelection()
   }
@@ -1933,6 +1944,7 @@ function App() {
     const chain = expandFolderAncestors(rawFull)
     const fullName = chain[chain.length - 1]
     if (!cleanName || !fullName || folders.includes(fullName)) return
+    for (const folder of chain) pendingDeletedFoldersRef.current.delete(folder)
     setFolders((all) => normalizeFolderTree([...all, ...chain]))
     const ancestors = chain.slice(0, -1)
     if (ancestors.length) {
@@ -1958,8 +1970,11 @@ function App() {
     const result = renameFolderTree(folders, notes, renameTarget, name)
     if (!result.ok) { alert(`Cannot rename folder: destination already exists (${result.collisions.join(', ')}).`); return }
     const remap = (path: string) => isFolderOrDescendant(path, renameTarget) ? `${destination}${path.slice(renameTarget.length)}` : path
+    const now = Date.now()
+    for (const oldPath of result.subtree) pendingDeletedFoldersRef.current.add(oldPath)
+    for (const oldPath of result.subtree) pendingDeletedFoldersRef.current.delete(remap(oldPath))
     setFolders(result.folders)
-    setNotes(result.notes)
+    setNotes(result.notes.map((item, idx) => item.folder !== notes[idx]?.folder ? { ...item, updatedAt: Math.max(now, item.updatedAt + 1) } : item))
     setHiddenFolders((all) => all.map(remap))
     setExpandedFolders((all) => [...new Set(all.map(remap))])
     if (isFolderOrDescendant(folderFilter, renameTarget)) setFolderFilter(remap(folderFilter))
@@ -1976,8 +1991,10 @@ function App() {
       confirmLabel: 'Delete folders',
       onConfirm: () => {
         const result = deleteFolderTree(folders, notes, folder)
+        const now = Date.now()
+        for (const deletedPath of result.subtree) pendingDeletedFoldersRef.current.add(deletedPath)
         setFolders(result.folders)
-        setNotes(result.notes)
+        setNotes(result.notes.map((item, idx) => item.folder !== notes[idx]?.folder ? { ...item, updatedAt: Math.max(now, item.updatedAt + 1) } : item))
         setHiddenFolders((all) => all.filter((item) => !isFolderOrDescendant(item, folder)))
         setExpandedFolders((all) => all.filter((item) => !isFolderOrDescendant(item, folder)))
         if (isFolderOrDescendant(folderFilter, folder)) setFolderFilter('All notes')

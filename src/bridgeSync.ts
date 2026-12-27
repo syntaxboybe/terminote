@@ -73,7 +73,7 @@ export async function fetchBridgeState(
 export async function syncBridgeState(
   rawUrl: string,
   token: string,
-  payload: { notes: Note[]; folders: string[]; deletedNoteIds?: string[] },
+  payload: { notes: Note[]; folders: string[]; deletedNoteIds?: string[]; deletedFolders?: string[] },
 ): Promise<{ notes: Note[]; folders: string[]; revision: number }> {
   const base = normalizeBridgeUrl(rawUrl)
   const response = await fetch(`${base}/api/sync`, {

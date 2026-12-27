@@ -173,9 +173,10 @@ function buildTargetPath(note: Note, occupied: Set<string>): string {
 
 export async function syncDirectoryVault(
   root: VaultDirHandle,
-  payload: { notes: Note[]; folders: string[]; deletedNoteIds?: string[] },
+  payload: { notes: Note[]; folders: string[]; deletedNoteIds?: string[]; deletedFolders?: string[] },
 ): Promise<{ notes: Note[]; folders: string[] }> {
   const deletedSet = new Set(payload.deletedNoteIds ?? [])
+  const deletedFoldersSet = new Set(payload.deletedFolders ?? [])
   const { notes: diskNotes, folders: diskFolders, pathById, rawByPath, rawFoldersMeta } = await readVaultFromDirectory(root)
 
   for (const deletedId of deletedSet) {
@@ -193,7 +194,9 @@ export async function syncDirectoryVault(
   for (const note of payload.notes) {
     if (deletedSet.has(note.id)) continue
     const existing = mergedById.get(note.id)
-    if (!existing || note.updatedAt > existing.updatedAt) {
+    const noteStamp = Math.max(note.updatedAt, note.deletedAt ?? 0)
+    const existingStamp = existing ? Math.max(existing.updatedAt, existing.deletedAt ?? 0) : -1
+    if (!existing || noteStamp > existingStamp) {
       mergedById.set(note.id, note)
     }
   }
@@ -214,8 +217,8 @@ export async function syncDirectoryVault(
   }
 
   const finalFolders = normalizeFolderTree([
-    ...diskFolders,
-    ...payload.folders.flatMap((folder) => expandFolderAncestors(folder)),
+    ...diskFolders.filter((folder) => !deletedFoldersSet.has(folder)),
+    ...payload.folders.flatMap((folder) => expandFolderAncestors(folder)).filter((folder) => !deletedFoldersSet.has(folder)),
     ...finalNotes.filter((n) => n.deletedAt === undefined && n.folder).flatMap((n) => expandFolderAncestors(n.folder)),
   ])
   const nextFoldersRaw = `${JSON.stringify(finalFolders, null, 2)}\n`

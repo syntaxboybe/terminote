@@ -555,6 +555,11 @@ export async function syncVaultState(vaultRoot, payload) {
   const incomingNotes = Array.isArray(payload?.notes) ? payload.notes : []
   const incomingFolders = Array.isArray(payload?.folders) ? payload.folders : []
   const deletedSet = new Set(Array.isArray(payload?.deletedNoteIds) ? payload.deletedNoteIds.filter((id) => typeof id === 'string') : [])
+  const deletedFoldersSet = new Set(
+    Array.isArray(payload?.deletedFolders)
+      ? payload.deletedFolders.filter((f) => typeof f === 'string').map((f) => cleanFolderPath(f)).filter(Boolean)
+      : [],
+  )
 
   const { notes: diskNotes, folders: diskFolders, pathById } = await readVault(vaultRoot)
 
@@ -596,7 +601,9 @@ export async function syncVaultState(vaultRoot, payload) {
       ...(typeof rawNote.deletedAt === 'number' ? { deletedAt: rawNote.deletedAt } : {}),
     }
     const current = mergedById.get(sanitized.id)
-    if (!current || sanitized.updatedAt > current.updatedAt) {
+    const incomingStamp = Math.max(sanitized.updatedAt, sanitized.deletedAt ?? 0)
+    const currentStamp = current ? Math.max(current.updatedAt, current.deletedAt ?? 0) : -1
+    if (!current || incomingStamp > currentStamp) {
       mergedById.set(sanitized.id, sanitized)
     }
   }
@@ -636,8 +643,8 @@ export async function syncVaultState(vaultRoot, payload) {
   }
 
   const { folders: mergedFolders, wrote: wroteFolders } = await writeFoldersMeta(vaultRoot, [
-    ...diskFolders,
-    ...incomingFolders,
+    ...diskFolders.filter((folder) => !deletedFoldersSet.has(folder)),
+    ...incomingFolders.filter((folder) => !deletedFoldersSet.has(cleanFolderPath(folder))),
     ...finalNotes.filter((n) => n.deletedAt === undefined && n.folder).map((n) => n.folder),
   ])
 

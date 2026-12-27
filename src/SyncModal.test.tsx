@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -169,5 +169,84 @@ describe('SyncModal & Agent Bridge UI', () => {
     const saved = JSON.parse(localStorage.getItem('terminote.notes.v1') || '[]') as Array<{ id: string }>
     expect(saved.map((n) => n.id)).toContain('agy-1')
     expect(syncCalls).toBe(1)
+  })
+
+  it('keeps trashed and permanently deleted notes deleted across bridge sync instead of resurrecting them', async () => {
+    let serverNotes = [
+      {
+        id: 'del-1',
+        title: 'Note to delete',
+        body: 'Bye',
+        folder: '',
+        tags: [],
+        status: 'active',
+        createdAt: 1000,
+        updatedAt: 2000,
+      },
+    ]
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/sync')) {
+        const body = JSON.parse(String(init?.body || '{}')) as {
+          notes?: typeof serverNotes
+          deletedNoteIds?: string[]
+        }
+        const deletedSet = new Set(body.deletedNoteIds ?? [])
+        const map = new Map(serverNotes.filter((n) => !deletedSet.has(n.id)).map((n) => [n.id, n]))
+        for (const incoming of body.notes ?? []) {
+          if (deletedSet.has(incoming.id)) continue
+          const curr = map.get(incoming.id)
+          if (!curr || incoming.updatedAt > curr.updatedAt) {
+            map.set(incoming.id, incoming)
+          }
+        }
+        serverNotes = [...map.values()]
+        return new Response(JSON.stringify({ notes: serverNotes, folders: [], revision: 3 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.endsWith('/api/events')) {
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('event: connected\ndata: {"revision":1}\n\n'))
+          },
+        })
+        return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+      }
+      return new Response(JSON.stringify({ ok: true, vaultName: 'terminote-vault', version: '1.0.0' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sync and agent bridge' }))
+    fireEvent.change(screen.getByLabelText('Bridge pairing token'), { target: { value: 'abc123token' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect local bridge' }))
+    await waitFor(() => expect(screen.getByText(/Live bridge: connected/i)).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    expect(screen.getByText('Note to delete')).toBeTruthy()
+
+    // Move to Trash
+    fireEvent.click(screen.getByRole('button', { name: 'Move to Trash' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Move note to Trash?' })).getByRole('button', { name: 'Move to Trash' }))
+
+    // Wait past 500ms sync push debounce and confirm it stayed trashed (did not bounce back to All notes)
+    await new Promise((resolve) => setTimeout(resolve, 650))
+    expect(screen.queryByText('Note to delete')).toBeNull()
+    expect((serverNotes[0] as { deletedAt?: number })?.deletedAt).toBeTypeOf('number')
+
+    // Now permanently delete from Trash
+    fireEvent.click(screen.getByRole('button', { name: 'Trash' }))
+    expect(screen.getByText('Note to delete')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete permanently?' })).getByRole('button', { name: 'Delete permanently' }))
+
+    await new Promise((resolve) => setTimeout(resolve, 650))
+    expect(screen.queryByText('Note to delete')).toBeNull()
+    expect(serverNotes).toEqual([])
   })
 })
