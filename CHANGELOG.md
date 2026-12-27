@@ -4,10 +4,15 @@ Notable changes to Terminote are documented here. Versions follow Semantic Versi
 
 ## [0.1.0-beta.7] - 2026-12-27
 
-December 27 public beta release introducing a dynamic, theme-palette-aware brand logo and browser favicon across all 7 dark and light themes.
+December 27 public beta release introducing a dynamic, theme-palette-aware brand logo and browser favicon across all 7 themes, plus a comprehensive mobile responsiveness overhaul with Playwright mobile regression coverage.
 
 ### Changed
 - **Dynamic theme-aware brand logo & favicon:** replaced the static PNG header logo with a crisp inline vector SVG using live theme CSS variables (`--green`, `--black`, `--green-dim`, `--radius`), and dynamically syncs the browser tab `<link rel="icon">` SVG and `<meta name="theme-color">` across Terminal, Catppuccin (Mocha & Latte), Rosé Pine (Dark & Dawn), Nord, and Dracula.
+- **Mobile topbar, drawer & touch ergonomics:** refactored narrow mobile topbars (`<= 640px`) into a 2-row layout with a full-width search bar, hid desktop-only `[ctrl k]` / `[shift s]` hints on mobile, added `[reset layout]` and `[shortcuts]` controls plus a `[close]` button and tap-outside backdrop inside the slide-over navigation drawer, surfaced touch-visible folder `[menu]` actions, raised mobile tap targets to `>= 36px`, clamped topbar dropdown menus inside narrow viewports, adopted `viewport-fit=cover`, `100dvh`, and `env(safe-area-inset-*)`, and added Playwright mobile E2E tests (`390x844` & `360x800`).
+
+### Fixed
+- **Overlapping stacked panes on mobile (`<= 900px`):** reset `.pane-frame > [data-pane]` and `.pane-branch` flex sizing on mobile so `[notes]`, `[editor]`, and multi-split editor panes stack vertically with zero overlap or horizontal overflow.
+- **Mobile toolbar wrapping, iOS input zoom & touch overlays:** collapsed empty `.editor-search-wrap` spacing, stacked `.list-heading` cleanly on narrow viewports, set `16px` mobile input/textarea font sizing to prevent iOS Safari focus zoom, suppressed stuck hover tooltips on touch pointers, and synced `CustomCaret` on `window.visualViewport` resize/scroll.
 
 ## [0.1.0-beta.6] - 2026-12-26
 

@@ -22,9 +22,12 @@ export default function Changelog({ version }: ChangelogProps) {
           <h2>v{version} <span>Beta 7</span></h2>
           <time dateTime="2026-12-27">December 27, 2026</time>
         </div>
-        <p>December 27 beta of Terminote: dynamic, theme-palette-aware brand logo and browser favicon across all 7 dark and light themes.</p>
+        <p>December 27 beta of Terminote: dynamic theme-aware brand logo &amp; favicon across all 7 themes, plus a full mobile responsiveness overhaul with automated mobile E2E coverage.</p>
         <ul>
           <li>Replaced the static PNG topbar logo with a theme-aware inline SVG using live CSS palette variables (--green, --black, --green-dim, --radius) and dynamically synced the browser tab favicon and theme-color across Terminal, Catppuccin, Rosé Pine, Nord, and Dracula.</li>
+          <li>Fixed overlapping [notes] and [editor] panes on mobile viewports (&lt;= 900px) so notes, editor, and split editor panes stack cleanly with zero overlap or horizontal overflow.</li>
+          <li>Refactored mobile topbar (&lt;= 640px) with a full-width search row, added backdrop-dismissible sidebar drawer with [reset layout] and [shortcuts], surfaced touch-visible folder actions, and added viewport-fit=cover, 100dvh, and safe-area inset support.</li>
+          <li>Improved mobile toolbars, &gt;= 36px touch targets, viewport-clamped dropdowns, 16px zoom-safe iOS inputs, touch tooltip suppression, visualViewport caret sync, and Playwright 390x844 &amp; 360x800 regression tests.</li>
         </ul>
       </article>
       <article className="changelog-release">
