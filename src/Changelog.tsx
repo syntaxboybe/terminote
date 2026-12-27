@@ -19,7 +19,17 @@ export default function Changelog({ version }: ChangelogProps) {
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">
-          <h2>v{version} <span>Beta 6</span></h2>
+          <h2>v{version} <span>Beta 7</span></h2>
+          <time dateTime="2026-12-27">December 27, 2026</time>
+        </div>
+        <p>December 27 beta of Terminote: dynamic, theme-palette-aware brand logo and browser favicon across all 7 dark and light themes.</p>
+        <ul>
+          <li>Replaced the static PNG topbar logo with a theme-aware inline SVG using live CSS palette variables (--green, --black, --green-dim, --radius) and dynamically synced the browser tab favicon and theme-color across Terminal, Catppuccin, Rosé Pine, Nord, and Dracula.</li>
+        </ul>
+      </article>
+      <article className="changelog-release">
+        <div className="changelog-release-heading">
+          <h2>v0.1.0-beta.6 <span>Beta 6</span></h2>
           <time dateTime="2026-12-26">December 26, 2026</time>
         </div>
         <p>December 26 beta of Terminote: Nord &amp; Dracula color palettes, terminal prompt &amp; blinking block cursor, per-editor [x] close buttons, 2D directional split-pane focus navigation, and Normal-mode w Pane Actions menu anchored at the bottom-right.</p>

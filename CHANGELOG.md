@@ -2,6 +2,13 @@
 
 Notable changes to Terminote are documented here. Versions follow Semantic Versioning prerelease conventions.
 
+## [0.1.0-beta.7] - 2026-12-27
+
+December 27 public beta release introducing a dynamic, theme-palette-aware brand logo and browser favicon across all 7 dark and light themes.
+
+### Changed
+- **Dynamic theme-aware brand logo & favicon:** replaced the static PNG header logo with a crisp inline vector SVG using live theme CSS variables (`--green`, `--black`, `--green-dim`, `--radius`), and dynamically syncs the browser tab `<link rel="icon">` SVG and `<meta name="theme-color">` across Terminal, Catppuccin (Mocha & Latte), Rosé Pine (Dark & Dawn), Nord, and Dracula.
+
 ## [0.1.0-beta.6] - 2026-12-26
 
 December 26 public beta release adding Nord & Dracula color palettes, Zellij-style terminal prompt & blinking block cursor, per-editor `[x]` frame close buttons, 2D directional split-pane keyboard focus, and a Normal-mode `w` Pane Actions menu anchored at the bottom-right of the focused pane.
