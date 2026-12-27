@@ -146,3 +146,41 @@ test('confirmation modal supports arrow selection and y/n shortcuts', async ({ b
   await expect(page.locator('[data-note-id="base-note"]')).toHaveCount(0)
   await context.close()
 })
+
+test('present view scrolls long note content cleanly without cropping behind the HUD', async ({ browser, baseURL }) => {
+  const longBody = Array.from({ length: 24 }, (_, idx) => `Paragraph ${idx + 1}: Detailed content line for slide scroll verification.`).join('\n\n')
+  const context = await browser.newContext()
+  await context.addInitScript((body) => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([{
+      id: 'long-note', title: 'Long presentation note', body, folder: '', tags: [], status: 'active', createdAt: 1, updatedAt: 1,
+    }]))
+  }, longBody)
+  const page = await context.newPage()
+  await page.goto(baseURL!)
+
+  await page.locator('.editor-present-button').click()
+  const dialog = page.getByRole('dialog', { name: 'Presenting: Long presentation note' })
+  await expect(dialog).toBeVisible()
+
+  const viewport = dialog.locator('.slide-deck-viewport')
+  const metrics = await viewport.evaluate((el) => ({
+    clientHeight: el.clientHeight,
+    scrollHeight: el.scrollHeight,
+    scrollTop: el.scrollTop,
+  }))
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight)
+
+  // ArrowDown scrolls the long single slide downward
+  await page.keyboard.press('ArrowDown')
+  const scrolledTop = await viewport.evaluate((el) => el.scrollTop)
+  expect(scrolledTop).toBeGreaterThan(0)
+
+  // Scroll all the way to the bottom and verify the final paragraph is fully visible above the HUD
+  await viewport.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  const lastPara = dialog.getByText('Paragraph 24: Detailed content line for slide scroll verification.')
+  const lastBox = (await lastPara.boundingBox())!
+  const hudBox = (await dialog.locator('.slide-hud').boundingBox())!
+  expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(hudBox.y)
+
+  await context.close()
+})

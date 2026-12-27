@@ -54,6 +54,7 @@ export default function SlideDeck({
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(typeof document !== 'undefined' && document.fullscreenElement))
 
   const deckRef = useRef<HTMLElement>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null)
 
   const safeIndex = Math.max(0, Math.min(slides.length - 1, activeIndex))
@@ -107,6 +108,10 @@ export default function SlideDeck({
       if (previousFocus?.isConnected) previousFocus.focus()
     }
   }, [])
+
+  useEffect(() => {
+    if (viewportRef.current) viewportRef.current.scrollTop = 0
+  }, [safeIndex, gridOpen])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -171,16 +176,45 @@ export default function SlideDeck({
         return
       }
 
-      if (key === 'ArrowRight' || key === 'ArrowDown' || key === 'PageDown' || key === ' ' || lower === 'j' || lower === 'l') {
+      if (key === 'ArrowRight' || key === ' ' || lower === 'l') {
         event.preventDefault()
         event.stopPropagation()
         goToSlide(safeIndex + 1)
         return
       }
 
-      if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'PageUp' || key === 'Backspace' || lower === 'k' || lower === 'h') {
+      if (key === 'ArrowLeft' || key === 'Backspace' || lower === 'h') {
         event.preventDefault()
         event.stopPropagation()
+        goToSlide(safeIndex - 1)
+        return
+      }
+
+      if (key === 'ArrowDown' || key === 'PageDown' || lower === 'j') {
+        event.preventDefault()
+        event.stopPropagation()
+        const viewport = viewportRef.current
+        if (viewport) {
+          const remainingDown = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop
+          if (remainingDown > 2) {
+            const step = key === 'PageDown' ? Math.max(120, Math.round(viewport.clientHeight * 0.8)) : 96
+            viewport.scrollTop = Math.min(viewport.scrollHeight - viewport.clientHeight, viewport.scrollTop + step)
+            return
+          }
+        }
+        goToSlide(safeIndex + 1)
+        return
+      }
+
+      if (key === 'ArrowUp' || key === 'PageUp' || lower === 'k') {
+        event.preventDefault()
+        event.stopPropagation()
+        const viewport = viewportRef.current
+        if (viewport && viewport.scrollTop > 2) {
+          const step = key === 'PageUp' ? Math.max(120, Math.round(viewport.clientHeight * 0.8)) : 96
+          viewport.scrollTop = Math.max(0, viewport.scrollTop - step)
+          return
+        }
         goToSlide(safeIndex - 1)
         return
       }
@@ -236,7 +270,7 @@ export default function SlideDeck({
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
     >
-      <div className="slide-deck-viewport">
+      <div ref={viewportRef} className="slide-deck-viewport">
         {gridOpen ? (
           <div className="slide-overview" role="region" aria-label="Slide overview">
             <div className="slide-overview-head">

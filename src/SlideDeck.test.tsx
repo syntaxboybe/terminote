@@ -185,4 +185,51 @@ describe('SlideDeck presentation overlay', () => {
     fireEvent.keyDown(window, { key: 'f' })
     expect(requestFullscreen).toHaveBeenCalledTimes(1)
   })
+
+  it('scrolls overflowing slide content with ArrowDown/ArrowUp/j/k/PageDown/PageUp before advancing slides and resets scroll on slide change', () => {
+    render(
+      <SlideDeck
+        deckTitle="Long Deck"
+        notes={[
+          {
+            id: 'long-1',
+            title: 'Long Slide',
+            body: 'Line 1\n\n---\n\nSecond Slide',
+            tags: [],
+            statusLabel: 'Active',
+          },
+        ]}
+        images={{}}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const viewport = document.querySelector<HTMLElement>('.slide-deck-viewport')!
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 400 })
+    Object.defineProperty(viewport, 'scrollHeight', { configurable: true, value: 1000 })
+    viewport.scrollTop = 0
+
+    // ArrowDown scrolls down instead of skipping slide 1
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    expect(screen.getByText('01 / 03')).toBeTruthy()
+    expect(viewport.scrollTop).toBeGreaterThan(0)
+
+    const afterArrowDown = viewport.scrollTop
+    // PageDown scrolls further down
+    fireEvent.keyDown(window, { key: 'PageDown' })
+    expect(screen.getByText('01 / 03')).toBeTruthy()
+    expect(viewport.scrollTop).toBeGreaterThan(afterArrowDown)
+
+    // ArrowUp scrolls back up instead of retreating
+    const beforeUp = viewport.scrollTop
+    fireEvent.keyDown(window, { key: 'ArrowUp' })
+    expect(screen.getByText('01 / 03')).toBeTruthy()
+    expect(viewport.scrollTop).toBeLessThan(beforeUp)
+
+    // Once scrolled to the bottom, ArrowDown advances to slide 2 and resets scrollTop to 0
+    viewport.scrollTop = 600
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    expect(screen.getByText('02 / 03')).toBeTruthy()
+    expect(viewport.scrollTop).toBe(0)
+  })
 })
