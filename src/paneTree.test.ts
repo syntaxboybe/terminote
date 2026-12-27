@@ -8,6 +8,7 @@ import {
   hasPaneKind,
   listLeaves,
   loadPaneTree,
+  movePane,
   resizePane,
   resizeSplit,
   setPaneKind,
@@ -165,5 +166,31 @@ describe('paneTree', () => {
     // List navigates right to top editor and left to sidebar
     expect(findNeighborPane(tree, 'pane-list', 'right')?.id).toBe('pane-editor')
     expect(findNeighborPane(tree, 'pane-list', 'left')?.id).toBe('pane-sidebar')
+  })
+
+  it('moves panes left/right while preserving each pane width and keeping moved pane id intact', () => {
+    const initial = createDefaultPaneTree('note-1')
+
+    // Move folders right once: [notes | folders | editor]
+    const step1 = movePane(initial, 'pane-sidebar', 'right')
+    expect(step1.moved).toBe(true)
+    expect(listLeaves(step1.tree).map((l) => l.kind)).toEqual(['list', 'sidebar', 'editor'])
+    expect(listLeaves(step1.tree).map((l) => l.id)).toEqual(['pane-list', 'pane-sidebar', 'pane-editor'])
+
+    // Move folders right again: [notes | editor | folders] with editor centered and wide
+    const step2 = movePane(step1.tree, 'pane-sidebar', 'right')
+    expect(step2.moved).toBe(true)
+    expect(listLeaves(step2.tree).map((l) => l.kind)).toEqual(['list', 'editor', 'sidebar'])
+    expect(step2.tree.type).toBe('split')
+    if (step2.tree.type === 'split' && step2.tree.second.type === 'split') {
+      // Notes keeps ~0.28 width, editor keeps ~0.54 width (0.5412 / 0.7212 ≈ 0.75), folders keeps ~0.18 width
+      expect(step2.tree.ratio).toBeCloseTo(0.2788, 3)
+      expect(step2.tree.second.ratio).toBeCloseTo(0.5412 / (0.5412 + 0.18), 3)
+    }
+
+    // Moving right at the far right edge is a no-op
+    const edge = movePane(step2.tree, 'pane-sidebar', 'right')
+    expect(edge.moved).toBe(false)
+    expect(edge.tree).toBe(step2.tree)
   })
 })

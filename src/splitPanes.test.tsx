@@ -300,4 +300,38 @@ describe('split panes workspace', () => {
     fireEvent.keyDown(titleInputs[0], { key: 'w' })
     expect(screen.queryByRole('menu', { name: 'Pane actions' })).toBeNull()
   })
+
+  it('reorders panes with < / > and { / } shortcuts so notes can sit left, editor center, and folders right', () => {
+    render(<App />)
+
+    const paneOrder = () => [...document.querySelectorAll<HTMLElement>('[data-pane]')].map((el) => el.dataset.pane)
+    expect(paneOrder()).toEqual(['sidebar', 'list', 'editor'])
+
+    // Focus folders (sidebar) and press '>' twice -> [notes | editor | folders]
+    fireEvent.mouseDown(document.querySelector<HTMLElement>('[data-pane="sidebar"]')!)
+    fireEvent.keyDown(document, { key: '>', shiftKey: true })
+    expect(paneOrder()).toEqual(['list', 'sidebar', 'editor'])
+    // Focus follows moved folders pane
+    expect(document.querySelector('.pane-frame-sidebar')?.className).toContain('pane-focused')
+
+    fireEvent.keyDown(document, { key: '>', shiftKey: true })
+    expect(paneOrder()).toEqual(['list', 'editor', 'sidebar'])
+    expect(document.querySelector('.pane-frame-sidebar')?.className).toContain('pane-focused')
+
+    // Press '<' once -> moves folders back to center
+    fireEvent.keyDown(document, { key: '<', shiftKey: true })
+    expect(paneOrder()).toEqual(['list', 'sidebar', 'editor'])
+
+    // Vertical split editor: '{' / '}' swaps top and bottom editor panes
+    fireEvent.mouseDown(document.querySelector<HTMLElement>('[data-pane="editor"]')!)
+    fireEvent.keyDown(document, { key: '-' })
+    const editorTitles = () => [...document.querySelectorAll<HTMLElement>('[data-pane="editor"]')].map(
+      (pane) => within(pane).getByRole<HTMLInputElement>('textbox', { name: 'Note title' }).value,
+    )
+    expect(editorTitles()).toEqual(['Alpha Note', 'Beta Note'])
+    fireEvent.keyDown(document, { key: '{', shiftKey: true })
+    expect(editorTitles()).toEqual(['Beta Note', 'Alpha Note'])
+    fireEvent.keyDown(document, { key: '}', shiftKey: true })
+    expect(editorTitles()).toEqual(['Alpha Note', 'Beta Note'])
+  })
 })

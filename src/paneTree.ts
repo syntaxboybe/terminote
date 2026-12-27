@@ -224,6 +224,86 @@ export function swapPanes(tree: PaneNode, idA: string, idB: string): PaneNode {
   })
 }
 
+type WeightedChild = { node: PaneNode; weight: number }
+
+function flattenAxisChain(node: PaneNode, axis: SplitDirection, weight = 1): { items: WeightedChild[]; splitIds: string[] } {
+  if (node.type === 'split' && node.direction === axis) {
+    const left = flattenAxisChain(node.first, axis, weight * node.ratio)
+    const right = flattenAxisChain(node.second, axis, weight * (1 - node.ratio))
+    return {
+      items: [...left.items, ...right.items],
+      splitIds: [node.id, ...left.splitIds, ...right.splitIds],
+    }
+  }
+  return { items: [{ node, weight }], splitIds: [] }
+}
+
+function rebuildAxisChain(items: WeightedChild[], axis: SplitDirection, splitIds: string[], idIndex = 0): PaneNode {
+  if (items.length === 1) return items[0].node
+  const totalWeight = items.reduce((sum, item) => sum + item.weight, 0)
+  const firstWeight = items[0].weight
+  const ratio = totalWeight > 0 ? clampRatio(firstWeight / totalWeight) : 0.5
+  return {
+    type: 'split',
+    id: splitIds[idIndex] ?? `split-${crypto.randomUUID()}`,
+    direction: axis,
+    ratio,
+    first: items[0].node,
+    second: rebuildAxisChain(items.slice(1), axis, splitIds, idIndex + 1),
+  }
+}
+
+function trySwapInAxisChain(node: PaneNode, idA: string, idB: string, axis: SplitDirection): PaneNode | null {
+  if (node.type === 'leaf') return null
+  const inFirstA = containsLeaf(node.first, idA)
+  const inFirstB = containsLeaf(node.first, idB)
+  if (inFirstA && inFirstB) {
+    const updated = trySwapInAxisChain(node.first, idA, idB, axis)
+    return updated ? { ...node, first: updated } : null
+  }
+  const inSecondA = containsLeaf(node.second, idA)
+  const inSecondB = containsLeaf(node.second, idB)
+  if (inSecondA && inSecondB) {
+    const updated = trySwapInAxisChain(node.second, idA, idB, axis)
+    return updated ? { ...node, second: updated } : null
+  }
+  if (!((inFirstA && inSecondB) || (inFirstB && inSecondA))) return null
+  if (node.direction !== axis) return null
+
+  const { items, splitIds } = flattenAxisChain(node, axis, 1)
+  const idxA = items.findIndex((item) => item.node.type === 'leaf' && item.node.id === idA)
+  const idxB = items.findIndex((item) => item.node.type === 'leaf' && item.node.id === idB)
+  if (idxA < 0 || idxB < 0) return null
+
+  const swapped = [...items]
+  ;[swapped[idxA], swapped[idxB]] = [swapped[idxB], swapped[idxA]]
+  return rebuildAxisChain(swapped, axis, splitIds)
+}
+
+function swapLeafNodes(tree: PaneNode, idA: string, idB: string): PaneNode {
+  const leafA = findLeaf(tree, idA)
+  const leafB = findLeaf(tree, idB)
+  if (!leafA || !leafB || idA === idB) return tree
+  return mapLeaves(tree, (leaf) => {
+    if (leaf.id === idA) return leafB
+    if (leaf.id === idB) return leafA
+    return leaf
+  })
+}
+
+export function movePane(
+  tree: PaneNode,
+  paneId: string,
+  direction: PaneDirection,
+): { tree: PaneNode; moved: boolean } {
+  const neighbor = findNeighborPane(tree, paneId, direction)
+  if (!neighbor) return { tree, moved: false }
+  const axis: SplitDirection = direction === 'left' || direction === 'right' ? 'row' : 'column'
+  const chainSwapped = trySwapInAxisChain(tree, paneId, neighbor.id, axis)
+  if (chainSwapped) return { tree: chainSwapped, moved: true }
+  return { tree: swapLeafNodes(tree, paneId, neighbor.id), moved: true }
+}
+
 export function resizeSplit(tree: PaneNode, splitId: string, ratio: number): PaneNode {
   if (tree.type === 'leaf') return tree
   if (tree.id === splitId) return { ...tree, ratio: clampRatio(ratio) }
