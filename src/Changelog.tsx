@@ -22,8 +22,10 @@ export default function Changelog({ version }: ChangelogProps) {
           <h2>v{version} <span>Beta 7</span></h2>
           <time dateTime="2026-12-27">December 27, 2026</time>
         </div>
-        <p>December 27 beta of Terminote: dynamic theme-aware brand logo &amp; favicon across all 7 themes, plus a full mobile responsiveness overhaul with automated mobile E2E coverage.</p>
+        <p>December 27 beta of Terminote: dynamic theme-aware brand logo &amp; favicon, rich clipboard paste adaptation &amp; enhanced Markdown rendering, scrollable long slides in present view, and a full mobile responsiveness overhaul.</p>
         <ul>
+          <li>Added smart rich-paste conversion for copied checklists, nested bullet/numbered lists, bold/italic/strikethrough, safe links, headings, and dividers from external sites/apps, plus full terminal-styled task checkboxes, nested lists, clickable links, and horizontal rules in Preview &amp; Slides.</li>
+          <li>Fixed long slides cropping behind the HUD in Present view with smooth vertical scrolling, bottom clearance, scroll reset on slide change, and scroll-aware ArrowDown/ArrowUp/j/k/PageDown/PageUp navigation.</li>
           <li>Replaced the static PNG topbar logo with a theme-aware inline SVG using live CSS palette variables (--green, --black, --green-dim, --radius) and dynamically synced the browser tab favicon and theme-color across Terminal, Catppuccin, Rosé Pine, Nord, and Dracula.</li>
           <li>Fixed overlapping [notes] and [editor] panes on mobile viewports (&lt;= 900px) so notes, editor, and split editor panes stack cleanly with zero overlap or horizontal overflow.</li>
           <li>Refactored mobile topbar (&lt;= 640px) with a full-width search row, added backdrop-dismissible sidebar drawer with [reset layout] and [shortcuts], surfaced touch-visible folder actions, and added viewport-fit=cover, 100dvh, and safe-area inset support.</li>

@@ -4,13 +4,18 @@ Notable changes to Terminote are documented here. Versions follow Semantic Versi
 
 ## [0.1.0-beta.7] - 2026-12-27
 
-December 27 public beta release introducing a dynamic, theme-palette-aware brand logo and browser favicon across all 7 themes, plus a comprehensive mobile responsiveness overhaul with Playwright mobile regression coverage.
+December 27 public beta release introducing a dynamic theme-aware brand logo & favicon, rich clipboard paste adaptation (checklists, nested lists, links, dividers) with enhanced Markdown Preview/Slides rendering, scrollable long slides in present view, and a comprehensive mobile responsiveness overhaul with Playwright mobile regression coverage.
+
+### Added
+- **Rich clipboard paste adaptation (`src/clipboardMarkdown.ts`):** pasting rich HTML or unicode plain text from Notion, Google Docs, web apps, or Notes automatically converts checkboxes (`<input type="checkbox">`, `[aria-checked]`, `✅`/`☑️`/`☐`), nested unordered/ordered lists (`•`/`<ul>`/`<ol>`), bold/italic/strikethrough, safe links (`http:`/`https:`/`mailto:`), headings, code blocks, and horizontal dividers (`<hr>`/`_____`) into clean, compact Markdown without excessive blank gaps.
+- **Task checklists, nested lists, clickable links & dividers in Preview/Slides:** `renderMarkdown` now renders semantic `<ul>`/`<ol>` lists with nested indentation, terminal-styled task checkboxes (`- [x]` / `- [ ]`), `<hr class="md-hr">` rules, `~~strikethrough~~`, and safe clickable Markdown + bare `https://` links across both Preview and Slides.
 
 ### Changed
 - **Dynamic theme-aware brand logo & favicon:** replaced the static PNG header logo with a crisp inline vector SVG using live theme CSS variables (`--green`, `--black`, `--green-dim`, `--radius`), and dynamically syncs the browser tab `<link rel="icon">` SVG and `<meta name="theme-color">` across Terminal, Catppuccin (Mocha & Latte), Rosé Pine (Dark & Dawn), Nord, and Dracula.
 - **Mobile topbar, drawer & touch ergonomics:** refactored narrow mobile topbars (`<= 640px`) into a 2-row layout with a full-width search bar, hid desktop-only `[ctrl k]` / `[shift s]` hints on mobile, added `[reset layout]` and `[shortcuts]` controls plus a `[close]` button and tap-outside backdrop inside the slide-over navigation drawer, surfaced touch-visible folder `[menu]` actions, raised mobile tap targets to `>= 36px`, clamped topbar dropdown menus inside narrow viewports, adopted `viewport-fit=cover`, `100dvh`, and `env(safe-area-inset-*)`, and added Playwright mobile E2E tests (`390x844` & `360x800`).
 
 ### Fixed
+- **Long slide scrolling & HUD clearance in Present view:** switched `.slide-deck-viewport` to column flex scrolling with bottom clearance above `.slide-hud`, reset scroll position on slide change, and made `ArrowDown`/`ArrowUp`/`j`/`k`/`PageDown`/`PageUp` scroll overflowing slide content before advancing or retreating slides (`←`/`→`/`h`/`l`/`Space` still switch slides immediately).
 - **Overlapping stacked panes on mobile (`<= 900px`):** reset `.pane-frame > [data-pane]` and `.pane-branch` flex sizing on mobile so `[notes]`, `[editor]`, and multi-split editor panes stack vertically with zero overlap or horizontal overflow.
 - **Mobile toolbar wrapping, iOS input zoom & touch overlays:** collapsed empty `.editor-search-wrap` spacing, stacked `.list-heading` cleanly on narrow viewports, set `16px` mobile input/textarea font sizing to prevent iOS Safari focus zoom, suppressed stuck hover tooltips on touch pointers, and synced `CustomCaret` on `window.visualViewport` resize/scroll.
 
