@@ -22,8 +22,9 @@ export default function Changelog({ version }: ChangelogProps) {
           <h2>v{version} <span>Beta 7</span></h2>
           <time dateTime="2026-12-27">December 27, 2026</time>
         </div>
-        <p>December 27 beta of Terminote: hybrid local Markdown vault &amp; AI agent MCP bridge (Antigravity, Claude Code, Codex CLI), dynamic theme-aware brand logo &amp; favicon, rich clipboard paste adaptation, left-aligned scrollable slides with 2D overview navigation, and a full mobile responsiveness overhaul.</p>
+        <p>December 27 beta of Terminote: hybrid local Markdown vault &amp; AI agent MCP bridge (Antigravity, Claude Code, Codex CLI), directional pane-order swap shortcuts, dynamic theme-aware brand logo &amp; favicon, rich clipboard paste adaptation, left-aligned scrollable slides with 2D overview navigation, and a full mobile responsiveness overhaul.</p>
         <ul>
+          <li>Added directional pane swap/reorder shortcuts in Normal mode (&lt; / &gt; for left/right, {'{'} / {'}'} for up/down) and [move pane left] / [move pane right] in [workspace] (Shift+W), preserving each pane’s width and keeping focus on the moved pane (e.g. [notes | editor | folders]).</li>
           <li>Added Hybrid Local Markdown Vault &amp; Agent MCP Bridge ([sync] / Shift+Y): sync real folder-mirrored .md files directly in Chromium via File System Access API or connect to the optional localhost SSE bridge (mcp/bridge.mjs) in Chromium &amp; Firefox for instant live updates.</li>
           <li>Added a zero-dependency Node.js MCP server (mcp/server.mjs) exposing 10 note &amp; folder tools (list, search, read, create, update, append, status, soft-trash, and folders) with copy-ready setup snippets for Antigravity, Claude Code, and Codex CLI.</li>
           <li>Left-aligned Present view slide layouts for consistent readability and added 2D Arrow/vim (h/j/k/l)/Home/End/Enter keyboard navigation inside the Slide overview grid.</li>
