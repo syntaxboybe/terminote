@@ -82,4 +82,37 @@ describe('FloatingTooltip', () => {
     const top = Number.parseFloat(tip.style.top)
     expect(top).toBeLessThan(375)
   })
+
+  it('suppresses floating tooltips after touch input while preserving keyboard focus tooltips', () => {
+    const { container } = render(
+      <div>
+        <button data-tooltip="New note (Shift+N)">[new]</button>
+        <FloatingTooltip />
+      </div>,
+    )
+
+    const button = container.querySelector('button')!
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue({
+      top: 40,
+      bottom: 64,
+      left: 20,
+      right: 80,
+      width: 60,
+      height: 24,
+      x: 20,
+      y: 40,
+      toJSON: () => ({}),
+    })
+
+    // Touch pointerdown suppresses hover/focus tooltips
+    fireEvent.pointerDown(button, { pointerType: 'touch' })
+    fireEvent.mouseOver(button)
+    fireEvent.focusIn(button)
+    expect(document.querySelector('.floating-tooltip')).toBeNull()
+
+    // Keyboard interaction re-enables focus tooltips
+    fireEvent.keyDown(document, { key: 'Tab' })
+    fireEvent.focusIn(button)
+    expect(document.querySelector('.floating-tooltip')?.textContent).toBe('New note (Shift+N)')
+  })
 })

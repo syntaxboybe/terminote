@@ -36,6 +36,7 @@ export default function FloatingTooltip() {
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const tipRef = useRef<HTMLDivElement>(null)
   const activeTargetRef = useRef<HTMLElement | null>(null)
+  const lastPointerTypeRef = useRef<'mouse' | 'touch' | 'pen' | 'keyboard'>('mouse')
 
   useEffect(() => {
     function showFor(target: HTMLElement | null) {
@@ -58,7 +59,17 @@ export default function FloatingTooltip() {
       setTooltip(null)
     }
 
+    function isTouchOnlyDevice() {
+      return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      lastPointerTypeRef.current = event.pointerType === 'touch' ? 'touch' : event.pointerType === 'pen' ? 'pen' : 'mouse'
+      hide()
+    }
+
     function handleMouseOver(event: MouseEvent) {
+      if (lastPointerTypeRef.current === 'touch' || isTouchOnlyDevice()) return
       const target = findTooltipTarget(event.target)
       if (!target) return
       if (target === activeTargetRef.current) return
@@ -69,11 +80,12 @@ export default function FloatingTooltip() {
       if (!activeTargetRef.current) return
       const next = findTooltipTarget(event.relatedTarget)
       if (next === activeTargetRef.current) return
-      if (next) showFor(next)
+      if (next && lastPointerTypeRef.current !== 'touch') showFor(next)
       else hide()
     }
 
     function handleFocusIn(event: FocusEvent) {
+      if (lastPointerTypeRef.current === 'touch') return
       const target = findTooltipTarget(event.target)
       if (!target) return
       showFor(target)
@@ -84,6 +96,7 @@ export default function FloatingTooltip() {
     }
 
     function handleKeyDown(event: KeyboardEvent) {
+      lastPointerTypeRef.current = 'keyboard'
       if (event.key === 'Escape') hide()
     }
 
@@ -91,7 +104,7 @@ export default function FloatingTooltip() {
     document.addEventListener('mouseout', handleMouseOut)
     document.addEventListener('focusin', handleFocusIn)
     document.addEventListener('focusout', handleFocusOut)
-    document.addEventListener('pointerdown', hide, true)
+    document.addEventListener('pointerdown', handlePointerDown, true)
     document.addEventListener('scroll', hide, true)
     document.addEventListener('keydown', handleKeyDown)
     window.addEventListener('resize', hide)
@@ -100,7 +113,7 @@ export default function FloatingTooltip() {
       document.removeEventListener('mouseout', handleMouseOut)
       document.removeEventListener('focusin', handleFocusIn)
       document.removeEventListener('focusout', handleFocusOut)
-      document.removeEventListener('pointerdown', hide, true)
+      document.removeEventListener('pointerdown', handlePointerDown, true)
       document.removeEventListener('scroll', hide, true)
       document.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('resize', hide)

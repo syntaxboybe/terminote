@@ -222,6 +222,8 @@ export default function CustomCaret() {
     document.addEventListener('selectionchange', syncCaret)
     window.addEventListener('scroll', syncCaret, true)
     window.addEventListener('resize', syncCaret)
+    window.visualViewport?.addEventListener('resize', syncCaret)
+    window.visualViewport?.addEventListener('scroll', syncCaret)
 
     syncCaret()
 
@@ -236,6 +238,8 @@ export default function CustomCaret() {
       document.removeEventListener('selectionchange', syncCaret)
       window.removeEventListener('scroll', syncCaret, true)
       window.removeEventListener('resize', syncCaret)
+      window.visualViewport?.removeEventListener('resize', syncCaret)
+      window.visualViewport?.removeEventListener('scroll', syncCaret)
       clearActiveAttr()
       mirror.remove()
       mirrorRef.current = null
