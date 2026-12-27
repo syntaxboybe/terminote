@@ -334,4 +334,37 @@ describe('split panes workspace', () => {
     fireEvent.keyDown(document, { key: '}', shiftKey: true })
     expect(editorTitles()).toEqual(['Alpha Note', 'Beta Note'])
   })
+
+  it('swaps panes via mouse drag-and-drop on pane frame labels and shows drop target feedback', () => {
+    render(<App />)
+
+    const paneOrder = () => [...document.querySelectorAll<HTMLElement>('[data-pane]')].map((el) => el.dataset.pane)
+    expect(paneOrder()).toEqual(['sidebar', 'list', 'editor'])
+
+    const sidebarHandle = document.querySelector<HTMLElement>('[data-pane-drag-handle="pane-sidebar"]')!
+    const editorFrame = document.querySelector<HTMLElement>('.pane-frame-editor')!
+    expect(sidebarHandle).toBeTruthy()
+    expect(sidebarHandle.getAttribute('draggable')).toBe('true')
+
+    const dataTransfer = {
+      effectAllowed: '',
+      dropEffect: '',
+      setData: vi.fn(),
+      getData: vi.fn(() => 'pane-sidebar'),
+    }
+
+    fireEvent.dragStart(sidebarHandle, { dataTransfer })
+    expect(document.querySelector('.pane-frame-sidebar')?.className).toContain('pane-dragging')
+
+    fireEvent.dragOver(editorFrame, { dataTransfer })
+    expect(editorFrame.className).toContain('pane-drop-target')
+    expect(editorFrame.textContent).toContain('[drop to swap]')
+
+    fireEvent.drop(editorFrame, { dataTransfer })
+    fireEvent.dragEnd(sidebarHandle, { dataTransfer })
+
+    expect(paneOrder()).toEqual(['editor', 'list', 'sidebar'])
+    expect(document.querySelector('.pane-frame-sidebar')?.className).toContain('pane-focused')
+    expect(document.querySelector('.pane-drop-target')).toBeNull()
+  })
 })

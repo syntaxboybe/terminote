@@ -304,6 +304,16 @@ export function movePane(
   return { tree: swapLeafNodes(tree, paneId, neighbor.id), moved: true }
 }
 
+export function swapPanesById(tree: PaneNode, idA: string, idB: string): PaneNode {
+  if (idA === idB) return tree
+  if (!findLeaf(tree, idA) || !findLeaf(tree, idB)) return tree
+  const rowSwapped = trySwapInAxisChain(tree, idA, idB, 'row')
+  if (rowSwapped) return rowSwapped
+  const colSwapped = trySwapInAxisChain(tree, idA, idB, 'column')
+  if (colSwapped) return colSwapped
+  return swapLeafNodes(tree, idA, idB)
+}
+
 export function resizeSplit(tree: PaneNode, splitId: string, ratio: number): PaneNode {
   if (tree.type === 'leaf') return tree
   if (tree.id === splitId) return { ...tree, ratio: clampRatio(ratio) }

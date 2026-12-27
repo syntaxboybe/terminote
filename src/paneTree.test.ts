@@ -15,6 +15,7 @@ import {
   setPaneNote,
   splitPane,
   swapPanes,
+  swapPanesById,
 } from './paneTree'
 
 describe('paneTree', () => {
@@ -192,5 +193,17 @@ describe('paneTree', () => {
     const edge = movePane(step2.tree, 'pane-sidebar', 'right')
     expect(edge.moved).toBe(false)
     expect(edge.tree).toBe(step2.tree)
+  })
+
+  it('swaps any two panes by id via drag-drop while preserving each pane width', () => {
+    const initial = createDefaultPaneTree('note-1')
+    // Drag folders directly onto editor -> [editor (54%) | notes (28%) | folders (18%)]
+    const direct = swapPanesById(initial, 'pane-sidebar', 'pane-editor')
+    expect(listLeaves(direct).map((l) => l.kind)).toEqual(['editor', 'list', 'sidebar'])
+    expect(direct.type).toBe('split')
+    if (direct.type === 'split' && direct.second.type === 'split') {
+      expect(direct.ratio).toBeCloseTo(0.5412, 3)
+      expect(direct.second.ratio).toBeCloseTo(0.2788 / (0.2788 + 0.18), 3)
+    }
   })
 })
