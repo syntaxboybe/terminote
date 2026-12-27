@@ -241,8 +241,16 @@ async function readFoldersMeta(vaultRoot) {
 
 async function writeFoldersMeta(vaultRoot, folders) {
   const normalized = normalizeFolderTree(folders)
-  await atomicWriteFile(join(vaultRoot, FOLDERS_META_FILE), `${JSON.stringify(normalized, null, 2)}\n`)
-  return normalized
+  const metaPath = join(vaultRoot, FOLDERS_META_FILE)
+  const nextRaw = `${JSON.stringify(normalized, null, 2)}\n`
+  try {
+    const existingRaw = await readFile(metaPath, 'utf8')
+    if (existingRaw === nextRaw) return { folders: normalized, wrote: false }
+  } catch {
+    // File does not exist yet.
+  }
+  await atomicWriteFile(metaPath, nextRaw)
+  return { folders: normalized, wrote: true }
 }
 
 async function scanMarkdownFiles(vaultRoot) {
@@ -539,7 +547,7 @@ export async function createFolder(vaultRoot, options) {
   const targetDir = await resolveSafeVaultPath(vaultRoot, clean)
   await mkdir(targetDir, { recursive: true })
   const { folders } = await readVault(vaultRoot)
-  const nextFolders = await writeFoldersMeta(vaultRoot, [...folders, clean])
+  const { folders: nextFolders } = await writeFoldersMeta(vaultRoot, [...folders, clean])
   return { path: clean, folders: nextFolders }
 }
 
@@ -550,6 +558,7 @@ export async function syncVaultState(vaultRoot, payload) {
 
   const { notes: diskNotes, folders: diskFolders, pathById } = await readVault(vaultRoot)
 
+  let wroteAny = false
   // Remove explicitly hard-deleted notes from disk
   for (const deletedId of deletedSet) {
     const oldRel = pathById.get(deletedId)
@@ -558,6 +567,7 @@ export async function syncVaultState(vaultRoot, payload) {
         const oldAbs = await resolveSafeVaultPath(vaultRoot, oldRel)
         await rm(oldAbs, { force: true })
         pathById.delete(deletedId)
+        wroteAny = true
       } catch {
         // Ignore already-missing file.
       }
@@ -612,22 +622,24 @@ export async function syncVaultState(vaultRoot, payload) {
 
     if (needsWrite) {
       await atomicWriteFile(targetAbs, nextMarkdown)
+      wroteAny = true
     }
     if (existingPath && existingPath.toLowerCase() !== targetRel.toLowerCase()) {
       try {
         const oldAbs = await resolveSafeVaultPath(vaultRoot, existingPath)
         await rm(oldAbs, { force: true })
+        wroteAny = true
       } catch {
         // Ignore cleanup failure.
       }
     }
   }
 
-  const mergedFolders = await writeFoldersMeta(vaultRoot, [
+  const { folders: mergedFolders, wrote: wroteFolders } = await writeFoldersMeta(vaultRoot, [
     ...diskFolders,
     ...incomingFolders,
     ...finalNotes.filter((n) => n.deletedAt === undefined && n.folder).map((n) => n.folder),
   ])
 
-  return { notes: finalNotes, folders: mergedFolders }
+  return { notes: finalNotes, folders: mergedFolders, changed: wroteAny || wroteFolders }
 }

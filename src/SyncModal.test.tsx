@@ -101,4 +101,73 @@ describe('SyncModal & Agent Bridge UI', () => {
     expect(screen.getByText('Created by Antigravity')).toBeTruthy()
     expect(document.querySelector('button[data-folder-name="Agents"]')).toBeTruthy()
   })
+
+  it('persists bridge-synced agent notes to localStorage without disappearing or triggering a sync loop', async () => {
+    const localNote = {
+      id: 'local-1',
+      title: 'Existing Local Note',
+      body: 'Local content',
+      folder: '',
+      tags: [],
+      status: 'active',
+      createdAt: 1000,
+      updatedAt: 1000,
+    }
+    const agentNote = {
+      id: 'agy-1',
+      title: 'agy note',
+      body: 'Written by Antigravity',
+      folder: '',
+      tags: [],
+      status: 'active',
+      createdAt: 2000,
+      updatedAt: 2000,
+    }
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([localNote]))
+
+    let syncCalls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/api/sync')) {
+        syncCalls += 1
+        return new Response(JSON.stringify({
+          notes: [agentNote, localNote],
+          folders: [],
+          revision: 2,
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (url.endsWith('/api/events')) {
+        const stream = new ReadableStream({
+          start(controller) {
+            // Even if an echo event for the same revision arrives, it must not cause a loop.
+            controller.enqueue(new TextEncoder().encode('event: connected\ndata: {"revision":2}\n\nevent: vault-changed\ndata: {"revision":2}\n\n'))
+          },
+        })
+        return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+      }
+      return new Response(JSON.stringify({ ok: true, vaultName: 'terminote-vault', version: '1.0.0' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sync and agent bridge' }))
+    fireEvent.change(screen.getByLabelText('Bridge pairing token'), { target: { value: 'abc123token' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Connect local bridge' }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/Live bridge: connected/i)).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    // Wait past both the 300ms localStorage autosave debounce and 500ms sync push debounce.
+    await new Promise((resolve) => setTimeout(resolve, 950))
+
+    expect(screen.getByText('agy note')).toBeTruthy()
+    expect(screen.getByText('Existing Local Note')).toBeTruthy()
+    const saved = JSON.parse(localStorage.getItem('terminote.notes.v1') || '[]') as Array<{ id: string }>
+    expect(saved.map((n) => n.id)).toContain('agy-1')
+    expect(syncCalls).toBe(1)
+  })
 })

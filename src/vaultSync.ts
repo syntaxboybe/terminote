@@ -96,11 +96,13 @@ export async function readVaultFromDirectory(root: VaultDirHandle): Promise<{
   folders: string[]
   pathById: Map<string, string>
   rawByPath: Map<string, string>
+  rawFoldersMeta: string | null
 }> {
   const byId = new Map<string, Note>()
   const pathById = new Map<string, string>()
   const rawByPath = new Map<string, string>()
   let storedFolders: string[] = []
+  let rawFoldersMeta: string | null = null
 
   const walk = async (dir: VaultDirHandle, prefix: string) => {
     for await (const entry of dir.values()) {
@@ -112,7 +114,8 @@ export async function readVaultFromDirectory(root: VaultDirHandle): Promise<{
       if (entry.name === FOLDERS_META_FILE && !prefix) {
         try {
           const file = await entry.getFile()
-          const parsed: unknown = JSON.parse(await file.text())
+          rawFoldersMeta = await file.text()
+          const parsed: unknown = JSON.parse(rawFoldersMeta)
           if (Array.isArray(parsed)) {
             storedFolders = normalizeFolderTree(parsed.filter((item): item is string => typeof item === 'string'))
           }
@@ -144,7 +147,7 @@ export async function readVaultFromDirectory(root: VaultDirHandle): Promise<{
     ...storedFolders,
     ...notes.filter((note) => note.deletedAt === undefined && note.folder).flatMap((note) => expandFolderAncestors(note.folder)),
   ])
-  return { notes, folders, pathById, rawByPath }
+  return { notes, folders, pathById, rawByPath, rawFoldersMeta }
 }
 
 function buildTargetPath(note: Note, occupied: Set<string>): string {
@@ -173,7 +176,7 @@ export async function syncDirectoryVault(
   payload: { notes: Note[]; folders: string[]; deletedNoteIds?: string[] },
 ): Promise<{ notes: Note[]; folders: string[] }> {
   const deletedSet = new Set(payload.deletedNoteIds ?? [])
-  const { notes: diskNotes, folders: diskFolders, pathById, rawByPath } = await readVaultFromDirectory(root)
+  const { notes: diskNotes, folders: diskFolders, pathById, rawByPath, rawFoldersMeta } = await readVaultFromDirectory(root)
 
   for (const deletedId of deletedSet) {
     const oldPath = pathById.get(deletedId)
@@ -215,7 +218,10 @@ export async function syncDirectoryVault(
     ...payload.folders.flatMap((folder) => expandFolderAncestors(folder)),
     ...finalNotes.filter((n) => n.deletedAt === undefined && n.folder).flatMap((n) => expandFolderAncestors(n.folder)),
   ])
-  await writeTextFile(root, FOLDERS_META_FILE, `${JSON.stringify(finalFolders, null, 2)}\n`)
+  const nextFoldersRaw = `${JSON.stringify(finalFolders, null, 2)}\n`
+  if (rawFoldersMeta !== nextFoldersRaw) {
+    await writeTextFile(root, FOLDERS_META_FILE, nextFoldersRaw)
+  }
 
   return { notes: finalNotes, folders: finalFolders }
 }

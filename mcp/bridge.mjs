@@ -93,10 +93,11 @@ export async function startBridgeServer({
   const token = await ensureBridgeToken(vaultRoot)
   const vaultName = basename(vaultRoot) || 'terminote-vault'
   let revision = 1
+  let suppressWatchUntil = 0
   const sseClients = new Set()
 
-  const broadcastChange = () => {
-    revision += 1
+  const broadcastChange = (increment = true) => {
+    if (increment) revision += 1
     const frame = `event: vault-changed\ndata: ${JSON.stringify({ revision })}\n\n`
     for (const client of sseClients) {
       try {
@@ -109,10 +110,11 @@ export async function startBridgeServer({
 
   let debounceTimer = null
   const scheduleBroadcast = () => {
+    if (Date.now() < suppressWatchUntil) return
     if (debounceTimer) clearTimeout(debounceTimer)
     debounceTimer = setTimeout(() => {
       debounceTimer = null
-      broadcastChange()
+      broadcastChange(true)
     }, watchDebounceMs)
   }
 
@@ -193,9 +195,14 @@ export async function startBridgeServer({
       try {
         const rawBody = await readBodyLimited(req, MAX_SYNC_BODY_BYTES)
         const payload = rawBody ? JSON.parse(rawBody) : {}
+        suppressWatchUntil = Date.now() + 400
         const merged = await syncVaultState(vaultRoot, payload)
-        revision += 1
-        sendJson(res, 200, { ...merged, revision }, corsHeaders)
+        if (merged.changed) {
+          suppressWatchUntil = Date.now() + 400
+          revision += 1
+          broadcastChange(false)
+        }
+        sendJson(res, 200, { notes: merged.notes, folders: merged.folders, revision }, corsHeaders)
       } catch (error) {
         const status = error && typeof error === 'object' && 'statusCode' in error && typeof error.statusCode === 'number'
           ? error.statusCode

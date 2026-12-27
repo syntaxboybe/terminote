@@ -230,6 +230,7 @@ function App() {
   const vaultDirRef = useRef<VaultDirHandle | null>(null)
   const bridgeSubRef = useRef<{ close: () => void } | null>(null)
   const pendingDeletedIdsRef = useRef<Set<string>>(new Set())
+  const lastBridgeRevisionRef = useRef<number>(0)
   const syncingRef = useRef(false)
   const skipNextSyncPushRef = useRef(false)
   const notesRef = useRef<Note[]>(notes)
@@ -269,6 +270,7 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (notes === noteBaselineRef.current) return
     setSaveState('saving')
     const save = () => {
       let remote: Note[] = []
@@ -359,8 +361,11 @@ function App() {
   }, [])
 
   const selected = notes.find((note) => note.id === selectedId)
-  const applySyncedState = useCallback((merged: { notes: Note[]; folders: string[] }, syncedDeletedIds: string[] = []) => {
+  const applySyncedState = useCallback((merged: { notes: Note[]; folders: string[]; revision?: number }, syncedDeletedIds: string[] = []) => {
     for (const id of syncedDeletedIds) pendingDeletedIdsRef.current.delete(id)
+    if (typeof merged.revision === 'number' && merged.revision > lastBridgeRevisionRef.current) {
+      lastBridgeRevisionRef.current = merged.revision
+    }
     const normalizedFolders = normalizeFolderTree(merged.folders)
     const notesChanged = JSON.stringify(merged.notes) !== JSON.stringify(notesRef.current)
     const foldersChanged = JSON.stringify(normalizedFolders) !== JSON.stringify(foldersRef.current)
@@ -368,10 +373,17 @@ function App() {
       skipNextSyncPushRef.current = true
     }
     if (notesChanged) {
-      noteBaselineRef.current = merged.notes
+      notesRef.current = merged.notes
+      const persisted = persistNotes(localStorage, STORAGE_KEY, merged.notes)
+      if (persisted.ok) {
+        noteBaselineRef.current = merged.notes
+        setSaveState('saved')
+      }
       setNotes(merged.notes)
     }
     if (foldersChanged) {
+      foldersRef.current = normalizedFolders
+      localStorage.setItem(FOLDER_KEY, JSON.stringify(normalizedFolders))
       setFolders(normalizedFolders)
       setExpandedFolders((current) => [...new Set([...current, ...normalizedFolders])])
     }
@@ -444,7 +456,8 @@ function App() {
     try {
       await runBridgeSync(safeUrl, token)
       bridgeSubRef.current = subscribeBridgeEvents(safeUrl, token, {
-        onChange: () => {
+        onChange: (rev) => {
+          if (rev <= lastBridgeRevisionRef.current) return
           void runBridgeSync(safeUrl, token, true).catch(() => {})
         },
         onStatus: (status, message) => {
