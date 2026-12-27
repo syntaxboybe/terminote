@@ -36,7 +36,7 @@ button { cursor: pointer; }mark { padding: 0 1px; border-radius: var(--radius); 
 .topbar { height: 58px; display: flex; align-items: center; gap: 14px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; min-width: 140px; color: var(--green); font-size: 15px; font-weight: 700; letter-spacing: .02em; }
 .brand::before { content: none; }
-.brand-mark { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--green-dim); border-radius: var(--radius); color: var(--green); font-family: inherit; font-size: 14px; }.brand-logo { width: 28px; height: 28px; border: 1px solid var(--green-dim); border-radius: var(--radius); object-fit: cover; }
+.brand-mark { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid var(--green-dim); border-radius: var(--radius); color: var(--green); font-family: inherit; font-size: 14px; }.brand-logo { display: block; flex: 0 0 auto; width: 28px; height: 28px; padding: 3px; border: 1px solid var(--green-dim); border-radius: var(--radius); background: var(--black); }
 .search { display: flex; align-items: center; gap: 6px; flex: 0 1 260px; min-width: 140px; max-width: 260px; padding: 5px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: #080c0a; color: var(--green-dim); font-size: 11px; }
 .search:focus-within { border-color: var(--green-dim); box-shadow: 0 0 0 1px #5b9b5d33; }
 .search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 11px; line-height: 1.2; }

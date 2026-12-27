@@ -17,6 +17,8 @@ import EditorPane from './EditorPane'
 import type { EditorPaneHandle } from './EditorPane'
 import FloatingTooltip from './FloatingTooltip'
 import CustomCaret from './CustomCaret'
+import BrandLogo from './BrandLogo'
+import { syncThemeFavicon } from './brandLogoTheme'
 import SlideDeck from './SlideDeck'
 import type { TableStyle } from './markdownTables'
 import {
@@ -287,7 +289,10 @@ function App() {
     return () => window.removeEventListener('storage', syncFromOtherTab)
   }, [])
   useEffect(() => localStorage.setItem(FOLDER_KEY, JSON.stringify(folders)), [folders])
-  useEffect(() => localStorage.setItem(THEME_KEY, theme), [theme])
+  useEffect(() => {
+    localStorage.setItem(THEME_KEY, theme)
+    syncThemeFavicon(theme)
+  }, [theme])
   useEffect(() => {
     let active = true
     void listAllImages().then((stored) => {
@@ -2151,7 +2156,7 @@ function App() {
     <main className={`app-shell theme-${theme}`}>
       <header className="topbar">
         <button className="icon-button nav-toggle" onClick={() => setMobileNav((open) => !open)} aria-label="Toggle navigation">[menu]</button>
-        <div className="brand"><img className="brand-logo" src={`${import.meta.env.BASE_URL}terminote-logo.png`} alt="" /><span>terminote</span></div>
+        <div className="brand"><BrandLogo /><span>terminote</span></div>
         <label className="search"><span aria-hidden="true">⌕</span><input aria-label="Search notes" ref={searchInputRef} onFocus={() => setVimMode('insert')} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search notes & folders" />{query ? <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}>[clear]</button> : <kbd>[ctrl k]</kbd>}</label>
         <div className="top-actions">
           {updateReady && <button type="button" className="update-ready-button" data-tooltip="New version ready — click to reload" aria-label="Apply available update" onClick={() => updateMonitorRef.current?.applyUpdate()}>[update]</button>}
