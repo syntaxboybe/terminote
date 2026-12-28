@@ -8,7 +8,7 @@
   "homepage": "https://syntaxboybe.github.io/terminote/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/syntaxboybe/terminote.git",
+    "url": "git+https://github.com/syntaxboybe/terminote.git",
     "directory": "packages/terminote-mcp"
   },
   "bugs": {
@@ -29,8 +29,8 @@
     "node": ">=20.0.0"
   },
   "bin": {
-    "terminote-mcp": "./bin/terminote-mcp.mjs",
-    "terminote-bridge": "./bin/terminote-bridge.mjs"
+    "terminote-mcp": "bin/terminote-mcp.mjs",
+    "terminote-bridge": "bin/terminote-bridge.mjs"
   },
   "files": [
     "bin/",
