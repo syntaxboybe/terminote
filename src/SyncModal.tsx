@@ -194,6 +194,21 @@ export default function SyncModal({
           <div className="sync-section-head">
             <h3><span className="sync-step-badge">02</span> Localhost Live Bridge <span className="sync-section-meta">Chromium + Firefox · instant SSE</span></h3>
           </div>
+          <p className="sync-hint">Run in any terminal (Node 20+, no repo clone needed), then paste the printed pairing token below:</p>
+          <div className="sync-code-box">
+            <div className="sync-code-head">
+              <span className="sync-code-label">bridge</span>
+              <button
+                type="button"
+                className={`mini-button sync-copy-button ${copiedKey === 'bridge' ? 'copied' : ''}`}
+                aria-label="Copy bridge start command"
+                onClick={() => void handleCopy('bridge', BRIDGE_COMMAND)}
+              >
+                {copiedKey === 'bridge' ? '[copied]' : '[copy]'}
+              </button>
+            </div>
+            <pre className="sync-code-wrap"><code>{BRIDGE_COMMAND}</code></pre>
+          </div>
           <form className="sync-bridge-form" onSubmit={(event) => void handleBridgeSubmit(event)}>
             <label className="sync-field">
               <span>Bridge URL</span>
@@ -214,7 +229,7 @@ export default function SyncModal({
                   aria-label="Bridge pairing token"
                   value={tokenDraft}
                   onChange={(event) => setTokenDraft(event.target.value)}
-                  placeholder="Paste token printed by mcp/bridge.mjs"
+                  placeholder="Paste token printed by npx -y terminote-mcp bridge"
                 />
                 <button
                   type="button"
@@ -240,7 +255,7 @@ export default function SyncModal({
 
         <div className="sync-section">
           <div className="sync-section-head">
-            <h3><span className="sync-step-badge">03</span> Agent MCP Setup</h3>
+            <h3><span className="sync-step-badge">03</span> Agent MCP Setup <span className="sync-section-meta">zero clone · npx</span></h3>
             <div className="sync-agent-tabs" role="tablist" aria-label="Agent setup target">
               {AGENT_TABS.map((tab, index) => (
                 <button
@@ -282,21 +297,7 @@ export default function SyncModal({
             </div>
             <pre className={activeSnippet.wrap ? 'sync-code-wrap' : undefined}><code>{activeSnippet.code}</code></pre>
           </div>
-          <p className="sync-hint">Optional live push bridge command:</p>
-          <div className="sync-code-box">
-            <div className="sync-code-head">
-              <span className="sync-code-label">bridge</span>
-              <button
-                type="button"
-                className={`mini-button sync-copy-button ${copiedKey === 'bridge' ? 'copied' : ''}`}
-                aria-label="Copy bridge start command"
-                onClick={() => void handleCopy('bridge', BRIDGE_COMMAND)}
-              >
-                {copiedKey === 'bridge' ? '[copied]' : '[copy]'}
-              </button>
-            </div>
-            <pre className="sync-code-wrap"><code>{BRIDGE_COMMAND}</code></pre>
-          </div>
+          <p className="sync-hint">Tip: Use the same --vault path in your agent config as your connected folder (01) or bridge (02). Agents can read, search, create, update, organize, and soft-trash notes (never hard-delete).</p>
         </div>
 
         <div className="modal-actions">

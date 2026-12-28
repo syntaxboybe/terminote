@@ -47,9 +47,11 @@ Terminote runs completely in your browser with zero accounts, zero servers, and 
 
 ## Features
 
-- **Recursive Split Panes** — Tile Folders, Note List, and multiple independent Note Editors side-by-side or stacked (`[workspace]` / `Shift+W`, right-click pane menu, zoom, swap, drag/keyboard dividers).
-- **Keyboard-First Terminal UX** — Vim-inspired Normal & Insert modes, highlighted `Shift+<letter>` mnemonics on actions, arrow/`j`/`k` tree & menu navigation, and uniform bracketed text controls across all themes.
-- **Themes & Typography** — 5 built-in themes (`Terminal`, `Catppuccin Mocha`, `Catppuccin Latte`, `Rosé Pine Dark`, `Rosé Pine Dawn`) plus a `[font]` (`Shift+O`) picker defaulting to **JetBrainsMono Nerd Font** with 7 local monospace presets and custom font family input.
+- **Recursive Split Panes** — Tile Folders, Note List, and multiple independent Note Editors side-by-side or stacked (`[workspace]` / `Shift+W`, `w` pane actions menu, zoom, `< / >` & `{ / }` directional swap, mouse drag-to-swap pane labels, and drag/keyboard dividers).
+- **Hybrid Local Vault & AI Agent Sync (MCP)** — Sync real Markdown files to `~/terminote-vault/` via Chromium File System Access API (`[sync]` / `Shift+Y`) or optional localhost SSE bridge (`npx -y terminote-mcp bridge`), and connect **Antigravity**, **Claude Code**, or **OpenAI Codex CLI** via `npx -y terminote-mcp` with zero repo clone required.
+- **Slides Presentation Mode** — Present a single note (`Shift+V`) or an entire folder (`Shift+E`) as left-aligned scrollable slides with a 2D keyboard-navigable overview grid (`g`).
+- **Keyboard-First Terminal UX** — Vim-inspired Normal & Insert modes, blinking block cursor + `❯` prompt, highlighted `Shift+<letter>` mnemonics on actions, arrow/`j`/`k` tree & menu navigation, and flat shadowless controls across all themes.
+- **Themes, Radius & Typography** — 7 built-in themes (`Terminal`, `Catppuccin Mocha`, `Catppuccin Latte`, `Rosé Pine Dark`, `Rosé Pine Dawn`, `Nord`, `Dracula`), dynamic theme-aware SVG logo & favicon, customizable corner radius (default squared `0px`), and a `[font]` (`Shift+O`) picker defaulting to **JetBrainsMono Nerd Font**.
 - **Local-First Note Images** — Paste screenshots (`Ctrl+V`), upload via `[image]`, or drag-and-drop raster images (`PNG`, `JPEG`, `WebP`, `GIF`, `AVIF`) stored offline in `IndexedDB` (`terminote-img://<id>`), with Edit thumbnail strip, Preview rendering, clipboard `[copy]`, orphan cleanup, and full JSON/ZIP/Markdown backup support.
 - **Dynamic Adaptive Tables** — Automatically adapts ASCII grid (`+---+`), Unicode box-drawing (`┌───┐`), GFM pipe (`|---|`), and pasted HTML/spreadsheet (TSV) tables while preserving cell tree indentation (`    ├── Balance Sheet`), enabling auto-nowrap horizontal scroll (`[wrap]`/`[nowrap]`) in Edit mode and per-table `[grid]` / `[box]` / `[minimal]` / `[striped]` + `[copy]` styles in Preview.
 - **Nested Folders, List & Kanban Board** — Multi-level folder tree with drag-and-drop subtree reordering, bulk selection/Trash/restore, minimal title/status/timestamp cards, live search with collapsed ancestor reveal, and cross-tab sync.
@@ -63,10 +65,12 @@ Terminote runs completely in your browser with zero accounts, zero servers, and 
 | `/` or `Ctrl+K` | Focus global note & folder search |
 | `Shift+F` / `h` `l` | Cycle or move focus between panes |
 | `\|` or `\` / `-` | Split focused pane right / down |
-| `z` / `q` / `=` | Zoom pane / close pane / reset layout |
+| `z` / `q` / `w` / `=` | Zoom pane / close pane / pane actions menu / reset layout |
 | `[` `]` or `Shift+←/→` | Shrink / grow focused pane |
-| `Shift+P` / `Shift+O` | Open `[palette]` theme picker / `[font]` picker |
-| `Shift+W` / `Shift+I` | Open `[workspace]` pane menu / `[io]` import & export menu |
+| `<` `>` / `{` `}` / drag label | Swap/move focused pane left/right · up/down |
+| `Shift+P` / `Shift+O` | Open `[palette]` theme & radius picker / `[font]` picker |
+| `Shift+W` / `Shift+I` / `Shift+Y` | Open `[workspace]` / `[io]` import-export / `[sync]` agent bridge |
+| `Shift+V` / `Shift+E` | Present current note / Present folder notes as slides |
 | `Shift+N` / `Shift+D` | Create new note / Create new folder |
 | `Shift+L` / `Shift+B` | Switch to List view / Kanban Board view |
 | `Shift+C` or `x` | Toggle bulk note selection |
@@ -96,6 +100,48 @@ Open the local URL printed by Vite (typically `http://localhost:5173`).
 npm run build
 npm run preview
 ```
+
+## Sync & AI Agent Integration (MCP)
+
+Terminote supports a **Hybrid Local Markdown Vault** (`~/terminote-vault/`) so AI agents (**Antigravity**, **Claude Code**, **OpenAI Codex CLI**) can read, search, create, update, append, organize, and soft-trash notes directly — **no repo clone required** (Node.js 20+).
+
+Open Terminote and press `Shift+Y` (or click `[sync]`):
+
+### Option 1 — Local Folder Vault (Chromium · zero daemon)
+1. Click `[connect folder]` and select `~/terminote-vault/`.
+2. Terminote reads and writes real folder-mirrored `.md` files directly (auto-syncs every 2s and on tab focus).
+
+### Option 2 — Localhost Live Bridge (Chromium + Firefox · instant SSE)
+1. Start the zero-dependency localhost bridge in any terminal:
+   ```bash
+   npx -y terminote-mcp bridge --vault ~/terminote-vault
+   ```
+2. Copy the printed pairing token into `[sync]` (`Shift+Y`) -> `[connect bridge]`.
+3. Every agent write pushes live to Terminote over Server-Sent Events (`127.0.0.1`-only, 32-byte `0600` pairing token, strict CORS allowlist).
+
+### Connect Your AI Agent (10 MCP Tools)
+
+- **Antigravity** (`~/.gemini/config/mcp_config.json`):
+  ```json
+  {
+    "mcpServers": {
+      "terminote": {
+        "command": "npx",
+        "args": ["-y", "terminote-mcp", "--vault", "~/terminote-vault"]
+      }
+    }
+  }
+  ```
+- **Claude Code:**
+  ```bash
+  claude mcp add terminote -- npx -y terminote-mcp --vault ~/terminote-vault
+  ```
+- **OpenAI Codex CLI:**
+  ```bash
+  codex mcp add terminote -- npx -y terminote-mcp --vault ~/terminote-vault
+  ```
+
+> Use the same `--vault` path across Terminote and your agent config. Agents can only **soft-delete** notes into `.trash/` (never permanently delete).
 
 ## Storage, Backups & Offline PWA
 
@@ -156,6 +202,8 @@ terminote/
 │   ├── markdownFiles.ts         # Front-matter serialization & safe archive paths
 │   ├── Changelog.tsx            # In-app release notes view
 │   └── *.test.ts(x)             # Unit, component, and axe-core accessibility tests
+├── mcp/                         # Zero-dependency vault engine, stdio MCP server & SSE bridge
+├── packages/terminote-mcp/      # Publishable `terminote-mcp` npm CLI package (npx)
 ├── e2e/                         # Playwright end-to-end browser tests
 ├── scripts/sync-version.mjs     # Syncs latest CHANGELOG.md release into manifests
 ├── docs/superpowers/            # Feature design specs and implementation plans
