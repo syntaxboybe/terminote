@@ -36,8 +36,8 @@ const AGENT_SNIPPETS: Record<AgentTab, { label: string; format: string; wrap: bo
     code: `{
   "mcpServers": {
     "terminote": {
-      "command": "node",
-      "args": ["/path/to/terminote/mcp/server.mjs", "--vault", "~/terminote-vault"]
+      "command": "npx",
+      "args": ["-y", "terminote-mcp", "--vault", "~/terminote-vault"]
     }
   }
 }`,
@@ -46,19 +46,19 @@ const AGENT_SNIPPETS: Record<AgentTab, { label: string; format: string; wrap: bo
     label: 'Claude Code',
     format: 'cli',
     wrap: true,
-    hint: 'Register once via Claude Code CLI:',
-    code: 'claude mcp add terminote -- node /path/to/terminote/mcp/server.mjs --vault ~/terminote-vault',
+    hint: 'Register once via Claude Code CLI (no repo clone required):',
+    code: 'claude mcp add terminote -- npx -y terminote-mcp --vault ~/terminote-vault',
   },
   codex: {
     label: 'Codex CLI',
     format: 'cli',
     wrap: true,
-    hint: 'Register once via OpenAI Codex CLI:',
-    code: 'codex mcp add terminote -- node /path/to/terminote/mcp/server.mjs --vault ~/terminote-vault',
+    hint: 'Register once via OpenAI Codex CLI (no repo clone required):',
+    code: 'codex mcp add terminote -- npx -y terminote-mcp --vault ~/terminote-vault',
   },
 }
 
-const BRIDGE_COMMAND = 'node /path/to/terminote/mcp/bridge.mjs --vault ~/terminote-vault'
+const BRIDGE_COMMAND = 'npx -y terminote-mcp bridge --vault ~/terminote-vault'
 
 export default function SyncModal({
   mode,

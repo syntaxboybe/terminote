@@ -1,0 +1,45 @@
+{
+  "name": "terminote-mcp",
+  "version": "0.1.0",
+  "description": "Zero-dependency local Markdown vault MCP server and localhost live-sync bridge for Terminote",
+  "license": "MIT",
+  "type": "module",
+  "author": "syntaxboybe",
+  "homepage": "https://syntaxboybe.github.io/terminote/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/syntaxboybe/terminote.git",
+    "directory": "packages/terminote-mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/syntaxboybe/terminote/issues"
+  },
+  "keywords": [
+    "terminote",
+    "mcp",
+    "model-context-protocol",
+    "notes",
+    "markdown",
+    "vault",
+    "antigravity",
+    "claude-code",
+    "codex"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "terminote-mcp": "./bin/terminote-mcp.mjs",
+    "terminote-bridge": "./bin/terminote-bridge.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "sync": "node scripts/sync-mcp.mjs",
+    "prepack": "node scripts/sync-mcp.mjs"
+  }
+}
