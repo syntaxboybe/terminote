@@ -1,6 +1,9 @@
 import { fetchNativeUpdateManifest, GITHUB_PAGES_DOWNLOAD_URL } from './nativeBridge'
+import type { NativeManifestFetchResult } from './nativeBridge'
 
 export const APK_MANIFEST_URL = 'https://syntaxboybe.github.io/terminote/apk-release.json'
+export const APK_MANIFEST_MIRROR_URL = 'https://raw.githubusercontent.com/syntaxboybe/terminote/main/public/apk-release.json'
+
 const TRUSTED_APK_PREFIXES = [
   'https://syntaxboybe.github.io/terminote/',
   'https://github.com/syntaxboybe/terminote/',
@@ -35,7 +38,7 @@ export type ApkUpdateErrorReason = 'offline' | 'timeout' | 'network' | 'invalid'
 
 export type ApkUpdateCheckResult =
   | { ok: true; update: AvailableMobileUpdate | null }
-  | { ok: false; reason: ApkUpdateErrorReason }
+  | { ok: false; reason: ApkUpdateErrorReason; detail: string }
 
 export function isTrustedApkUrl(url: string): boolean {
   return TRUSTED_APK_PREFIXES.some((prefix) => url.startsWith(prefix)) && url.endsWith('.apk')
@@ -78,13 +81,17 @@ function parseManifestPayload(
   currentVersion: string,
   currentBuildId: string,
 ): ApkUpdateCheckResult {
-  if (typeof raw.version !== 'string' || !raw.version.trim()) return { ok: false, reason: 'invalid' }
+  if (typeof raw.version !== 'string' || !raw.version.trim()) {
+    return { ok: false, reason: 'invalid', detail: 'Manifest missing version.' }
+  }
   const candidateUrl = typeof raw.apkUrl === 'string' && isTrustedApkUrl(raw.apkUrl)
     ? raw.apkUrl
     : typeof raw.mirrorUrl === 'string' && isTrustedApkUrl(raw.mirrorUrl)
       ? raw.mirrorUrl
       : ''
-  if (!candidateUrl) return { ok: false, reason: 'invalid' }
+  if (!candidateUrl) {
+    return { ok: false, reason: 'invalid', detail: 'Manifest missing trusted APK URL.' }
+  }
 
   if (!isNewerApkRelease(currentVersion, currentBuildId, { version: raw.version, buildId: raw.buildId })) {
     return { ok: true, update: null }
@@ -111,7 +118,7 @@ async function fetchJsonWithTimeout(
   fetcher: typeof fetch,
   url: string,
   timeoutMs: number,
-): Promise<{ ok: true; data: Partial<RemoteApkManifest> } | { ok: false; reason: ApkUpdateErrorReason }> {
+): Promise<{ ok: true; data: Partial<RemoteApkManifest> } | { ok: false; reason: ApkUpdateErrorReason; detail: string }> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
   const timer = controller ? globalThis.setTimeout(() => controller.abort(), timeoutMs) : null
   try {
@@ -119,20 +126,21 @@ async function fetchJsonWithTimeout(
       cache: 'no-store',
       ...(controller ? { signal: controller.signal } : {}),
     })
-    if (!res.ok) return { ok: false, reason: 'network' }
+    if (!res.ok) return { ok: false, reason: 'network', detail: `HTTP ${res.status}` }
     const data = (await res.json()) as Partial<RemoteApkManifest>
     return { ok: true, data }
   } catch (error) {
+    const msg = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
     if (error instanceof DOMException && error.name === 'AbortError') {
-      return { ok: false, reason: 'timeout' }
+      return { ok: false, reason: 'timeout', detail: `timeout (${timeoutMs}ms)` }
     }
     if (error instanceof Error && error.name === 'AbortError') {
-      return { ok: false, reason: 'timeout' }
+      return { ok: false, reason: 'timeout', detail: `timeout (${timeoutMs}ms)` }
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return { ok: false, reason: 'offline' }
+      return { ok: false, reason: 'offline', detail: msg }
     }
-    return { ok: false, reason: 'network' }
+    return { ok: false, reason: 'network', detail: msg }
   } finally {
     if (timer !== null) globalThis.clearTimeout(timer)
   }
@@ -144,39 +152,56 @@ export async function checkForApkUpdate(options: {
   manifestUrl?: string
   timeoutMs?: number
   fetchImpl?: typeof fetch
-  nativeFetchImpl?: (url: string) => string | null
+  nativeFetchImpl?: (url: string) => NativeManifestFetchResult
 }): Promise<ApkUpdateCheckResult> {
   const fetcher = options.fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined)
   const nativeFetcher = options.nativeFetchImpl ?? fetchNativeUpdateManifest
   const timeoutMs = options.timeoutMs ?? DEFAULT_UPDATE_FETCH_TIMEOUT_MS
-  const baseUrl = options.manifestUrl ?? APK_MANIFEST_URL
-  const sep = baseUrl.includes('?') ? '&' : '?'
+  const candidateUrls = options.manifestUrl
+    ? [options.manifestUrl]
+    : [APK_MANIFEST_URL, APK_MANIFEST_MIRROR_URL]
 
   let lastReason: ApkUpdateErrorReason = 'network'
+  let webError = ''
+  let nativeError = ''
 
-  // Try WebView fetch with timeout + 1 automatic retry to recover from stale resumed TCP/HTTP2 sockets
+  // 1. Try WebView fetch across primary (GitHub Pages) + mirror (raw.githubusercontent.com)
   if (fetcher) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (const baseUrl of candidateUrls) {
+      const sep = baseUrl.includes('?') ? '&' : '?'
       const requestUrl = `${baseUrl}${sep}t=${Date.now()}`
       const fetched = await fetchJsonWithTimeout(fetcher, requestUrl, timeoutMs)
       if (fetched.ok) {
         return parseManifestPayload(fetched.data, options.currentVersion, options.currentBuildId)
       }
       lastReason = fetched.reason
-      if (fetched.reason === 'offline') break
+      webError = fetched.detail
     }
   }
 
-  // Fallback to native Android HttpURLConnection (bypasses WebView socket pool / CORS / stale navigator.onLine)
-  try {
-    const nativeBody = nativeFetcher(`${baseUrl}${sep}t=${Date.now()}`)
-    if (nativeBody) {
-      const parsed = JSON.parse(nativeBody) as Partial<RemoteApkManifest>
-      return parseManifestPayload(parsed, options.currentVersion, options.currentBuildId)
+  // 2. Fallback to native Android HttpURLConnection across primary + mirror
+  for (const baseUrl of candidateUrls) {
+    const sep = baseUrl.includes('?') ? '&' : '?'
+    try {
+      const nativeRes = nativeFetcher(`${baseUrl}${sep}t=${Date.now()}`)
+      if (nativeRes.ok) {
+        const parsed = JSON.parse(nativeRes.body) as Partial<RemoteApkManifest>
+        return parseManifestPayload(parsed, options.currentVersion, options.currentBuildId)
+      }
+      if (nativeRes.error && nativeRes.error !== 'no-native-bridge') {
+        nativeError = nativeRes.error
+      }
+    } catch (error) {
+      nativeError = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
     }
-  } catch {
-    // Keep previous failure reason.
   }
 
-  return { ok: false, reason: lastReason }
+  const parts: string[] = []
+  if (webError) parts.push(`web: ${webError}`)
+  if (nativeError) parts.push(`native: ${nativeError}`)
+  return {
+    ok: false,
+    reason: lastReason,
+    detail: parts.join(' | ') || 'Could not reach update server.',
+  }
 }

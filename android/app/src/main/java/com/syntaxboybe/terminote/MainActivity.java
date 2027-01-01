@@ -430,11 +430,13 @@ public class MainActivity extends Activity {
     private boolean isTrustedManifestUrl(String url) {
         if (url == null) return false;
         return url.equals("https://syntaxboybe.github.io/terminote/apk-release.json")
-                || url.startsWith("https://syntaxboybe.github.io/terminote/apk-release.json?");
+                || url.startsWith("https://syntaxboybe.github.io/terminote/apk-release.json?")
+                || url.equals("https://raw.githubusercontent.com/syntaxboybe/terminote/main/public/apk-release.json")
+                || url.startsWith("https://raw.githubusercontent.com/syntaxboybe/terminote/main/public/apk-release.json?");
     }
 
     private String fetchManifestSync(String manifestUrl) {
-        if (!isTrustedManifestUrl(manifestUrl)) return "";
+        if (!isTrustedManifestUrl(manifestUrl)) return "ERROR:untrusted-url";
         HttpURLConnection conn = null;
         try {
             String currentUrl = manifestUrl;
@@ -450,14 +452,14 @@ public class MainActivity extends Activity {
                 if (code >= 300 && code < 400) {
                     String next = conn.getHeaderField("Location");
                     conn.disconnect();
-                    if (next == null || !next.startsWith("https://")) return "";
+                    if (next == null || !next.startsWith("https://")) return "ERROR:untrusted-redirect";
                     currentUrl = next;
                     continue;
                 }
-                if (code != HttpURLConnection.HTTP_OK) return "";
+                if (code != HttpURLConnection.HTTP_OK) return "ERROR:HTTP " + code;
                 break;
             }
-            if (conn == null) return "";
+            if (conn == null) return "ERROR:no-connection";
             final int maxBytes = 65536;
             java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
             try (InputStream in = conn.getInputStream()) {
@@ -466,13 +468,18 @@ public class MainActivity extends Activity {
                 int total = 0;
                 while ((read = in.read(buf)) != -1) {
                     total += read;
-                    if (total > maxBytes) return "";
+                    if (total > maxBytes) return "ERROR:response-too-large";
                     baos.write(buf, 0, read);
                 }
             }
             return baos.toString("UTF-8");
-        } catch (Exception ignored) {
-            return "";
+        } catch (Exception error) {
+            String name = error.getClass().getSimpleName();
+            String msg = error.getMessage() == null ? "" : error.getMessage();
+            String combined = msg.isEmpty() ? name : (name + ": " + msg);
+            if (combined.length() > 140) combined = combined.substring(0, 140);
+            android.util.Log.w("TerminoteUpdate", "fetchManifestSync failed: " + combined);
+            return "ERROR:" + combined;
         } finally {
             if (conn != null) conn.disconnect();
         }

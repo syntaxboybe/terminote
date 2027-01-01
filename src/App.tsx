@@ -331,12 +331,7 @@ function App() {
       })
       if (!result.ok) {
         if (manual) {
-          const detail = result.reason === 'offline'
-            ? 'offline'
-            : result.reason === 'timeout'
-              ? 'timed out'
-              : 'retry'
-          setMobileUpdateStatus({ state: 'error', detail })
+          setMobileUpdateStatus({ state: 'error', detail: result.detail })
         }
         return
       }

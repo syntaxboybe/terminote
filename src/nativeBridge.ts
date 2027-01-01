@@ -88,18 +88,28 @@ export function triggerNativeApkUpdate(apkUrl: string, expectedSha256 = ''): boo
   return false
 }
 
-export function fetchNativeUpdateManifest(manifestUrl: string): string | null {
-  if (typeof window === 'undefined') return null
+export type NativeManifestFetchResult =
+  | { ok: true; body: string }
+  | { ok: false; error: string }
+
+export function fetchNativeUpdateManifest(manifestUrl: string): NativeManifestFetchResult {
+  if (typeof window === 'undefined') return { ok: false, error: 'no-window' }
   const nativeBridge = window.TerminoteNative
-  if (nativeBridge && typeof nativeBridge.fetchUpdateManifest === 'function') {
-    try {
-      const result = nativeBridge.fetchUpdateManifest(manifestUrl)
-      return typeof result === 'string' && result.trim() ? result : null
-    } catch {
-      return null
-    }
+  if (!nativeBridge || typeof nativeBridge.fetchUpdateManifest !== 'function') {
+    return { ok: false, error: 'no-native-bridge' }
   }
-  return null
+  try {
+    const result = nativeBridge.fetchUpdateManifest(manifestUrl)
+    if (typeof result !== 'string' || !result.trim()) {
+      return { ok: false, error: 'empty-response' }
+    }
+    if (result.startsWith('ERROR:')) {
+      return { ok: false, error: result.slice('ERROR:'.length).trim() || 'native-error' }
+    }
+    return { ok: true, body: result }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 export function subscribeNativeUpdateStatus(

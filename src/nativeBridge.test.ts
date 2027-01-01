@@ -88,7 +88,10 @@ describe('nativeBridge', () => {
 
     expect(canInstallNativeApkUpdate()).toBe(true)
     expect(triggerNativeApkUpdate('https://syntaxboybe.github.io/terminote/terminote-android.apk', 'abc123')).toBe(true)
-    expect(fetchNativeUpdateManifest('https://syntaxboybe.github.io/terminote/apk-release.json')).toBe('{"version":"0.1.0-beta.9"}')
+    expect(fetchNativeUpdateManifest('https://syntaxboybe.github.io/terminote/apk-release.json')).toEqual({
+      ok: true,
+      body: '{"version":"0.1.0-beta.9"}',
+    })
     saveDownloadedFile('note.md', '# Hi', 'text/markdown')
 
     expect(calls).toEqual([

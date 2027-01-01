@@ -1603,3 +1603,5 @@
     padding: 4px 8px;
   }
 }
+
+.m-update-diag { margin: 0; padding: 6px 10px; border: 1px solid var(--red); border-radius: var(--radius); color: var(--red); font-size: 11px; line-height: 1.4; word-break: break-word; user-select: text; }

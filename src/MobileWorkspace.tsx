@@ -830,30 +830,35 @@ export default function MobileWorkspace<T extends string>({
                   <small>{`v${appVersion}`}</small>
                 </button>
                 {onCheckForUpdates && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (availableUpdate && onOpenUpdatePrompt) {
-                        setSheet('none')
-                        onOpenUpdatePrompt()
-                      } else {
-                        onCheckForUpdates()
-                      }
-                    }}
-                  >
-                    <span>{availableUpdate ? '[update available]' : '[check for updates]'}</span>
-                    <small className={availableUpdate ? 'active' : undefined}>
-                      {availableUpdate
-                        ? `v${availableUpdate.version}`
-                        : updateStatus.state === 'checking'
-                          ? 'checking...'
-                          : updateStatus.state === 'up-to-date'
-                            ? 'up to date'
-                            : updateStatus.state === 'error'
-                              ? (updateStatus.detail || 'retry')
-                              : `v${appVersion}`}
-                    </small>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (availableUpdate && onOpenUpdatePrompt) {
+                          setSheet('none')
+                          onOpenUpdatePrompt()
+                        } else {
+                          onCheckForUpdates()
+                        }
+                      }}
+                    >
+                      <span>{availableUpdate ? '[update available]' : '[check for updates]'}</span>
+                      <small className={availableUpdate ? 'active' : undefined}>
+                        {availableUpdate
+                          ? `v${availableUpdate.version}`
+                          : updateStatus.state === 'checking'
+                            ? 'checking...'
+                            : updateStatus.state === 'up-to-date'
+                              ? 'up to date'
+                              : updateStatus.state === 'error'
+                                ? 'retry'
+                                : `v${appVersion}`}
+                      </small>
+                    </button>
+                    {updateStatus.state === 'error' && updateStatus.detail && (
+                      <p className="m-update-diag" role="status">{updateStatus.detail}</p>
+                    )}
+                  </>
                 )}
                 <a
                   className="m-sheet-link"

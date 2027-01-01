@@ -64,13 +64,14 @@ describe('mobileUpdate', () => {
       currentVersion: '0.1.0-beta.8',
       currentBuildId: '20270101180000',
       fetchImpl: evilFetch,
-    })).toEqual({ ok: false, reason: 'invalid' })
+    })).toMatchObject({ ok: false, reason: 'invalid' })
 
-    // Retries once on transient network error and succeeds on second attempt
-    let attempts = 0
-    const flakyFetch = vi.fn(async () => {
-      attempts += 1
-      if (attempts === 1) throw new TypeError('Failed to fetch')
+    // Falls back to raw.githubusercontent.com mirror when primary GitHub Pages URL fails
+    const seenUrls: string[] = []
+    const mirrorFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      seenUrls.push(url)
+      if (url.includes('syntaxboybe.github.io')) throw new TypeError('Failed to fetch')
       return new Response(JSON.stringify({
         version: '0.1.0-beta.8',
         buildId: '20270101191500',
@@ -81,18 +82,21 @@ describe('mobileUpdate', () => {
     const recovered = await checkForApkUpdate({
       currentVersion: '0.1.0-beta.8',
       currentBuildId: '20270101180000',
-      fetchImpl: flakyFetch,
+      fetchImpl: mirrorFetch,
     })
     expect(recovered.ok).toBe(true)
-    expect(attempts).toBe(2)
+    expect(seenUrls.some((u) => u.includes('raw.githubusercontent.com'))).toBe(true)
 
     // Falls back to native Android manifest fetcher when WebView fetch fails
     const failFetch = vi.fn(async () => { throw new TypeError('Failed to fetch') })
-    const nativeFallback = vi.fn(() => JSON.stringify({
-      version: '0.1.0-beta.9',
-      buildId: '20270102100000',
-      apkUrl: 'https://syntaxboybe.github.io/terminote/terminote-android.apk',
-      sha256: sha,
+    const nativeFallback = vi.fn(() => ({
+      ok: true as const,
+      body: JSON.stringify({
+        version: '0.1.0-beta.9',
+        buildId: '20270102100000',
+        apkUrl: 'https://syntaxboybe.github.io/terminote/terminote-android.apk',
+        sha256: sha,
+      }),
     }))
     const viaNative = await checkForApkUpdate({
       currentVersion: '0.1.0-beta.8',
@@ -103,14 +107,19 @@ describe('mobileUpdate', () => {
     expect(viaNative.ok).toBe(true)
     if (viaNative.ok) expect(viaNative.update?.version).toBe('0.1.0-beta.9')
 
-    // Returns structured network failure when all attempts fail while online
+    // Returns structured network failure with exact diagnostic detail when all attempts fail
     const failedAll = await checkForApkUpdate({
       currentVersion: '0.1.0-beta.8',
       currentBuildId: '20270101180000',
       fetchImpl: failFetch,
-      nativeFetchImpl: () => null,
+      nativeFetchImpl: () => ({ ok: false as const, error: 'SSLHandshakeException: Chain validation failed' }),
     })
-    expect(failedAll).toEqual({ ok: false, reason: 'network' })
+    expect(failedAll.ok).toBe(false)
+    if (!failedAll.ok) {
+      expect(failedAll.reason).toBe('network')
+      expect(failedAll.detail).toContain('Failed to fetch')
+      expect(failedAll.detail).toContain('SSLHandshakeException')
+    }
   })
 
   it('tracks session-dismissed update keys', () => {
