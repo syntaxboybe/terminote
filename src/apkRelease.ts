@@ -1,12 +1,15 @@
 import { GITHUB_APK_LATEST_URL, GITHUB_RELEASES_URL } from './nativeBridge'
 import { APP_VERSION } from './version'
 
+export const PAGES_APK_URL = 'https://syntaxboybe.github.io/terminote/terminote-android.apk'
+
 export type ApkReleaseMetadata = {
   version: string
   packageId: string
   minAndroid: string
   fileName: string
   apkUrl: string
+  mirrorUrl?: string
   releaseUrl: string
   sizeBytes: number
   sha256: string
@@ -33,7 +36,8 @@ export const DEFAULT_RELEASE_METADATA: ApkReleaseMetadata = {
   packageId: 'com.syntaxboybe.terminote',
   minAndroid: 'Android 7.0+ (API 24)',
   fileName: 'terminote-android.apk',
-  apkUrl: GITHUB_APK_LATEST_URL,
+  apkUrl: PAGES_APK_URL,
+  mirrorUrl: GITHUB_APK_LATEST_URL,
   releaseUrl: GITHUB_RELEASES_URL,
   sizeBytes: 0,
   sha256: '',

@@ -60,8 +60,18 @@ function main() {
   rmSync(WWW_DIR, { recursive: true, force: true })
   mkdirSync(WWW_DIR, { recursive: true })
   cpSync(DIST_DIR, WWW_DIR, { recursive: true })
-  // Remove standalone download.html & service worker from APK bundle (not needed offline inside WebView)
-  rmSync(resolve(WWW_DIR, 'sw.js'), { force: true })
+  // Strip web-only PWA/download/static PNG assets not needed inside offline Android WebView
+  for (const webOnly of [
+    'sw.js',
+    'download.html',
+    'manifest.webmanifest',
+    'apk-release.json',
+    'terminote-logo.png',
+    'terminote-icon-192.png',
+    'terminote-icon-512.png',
+  ]) {
+    rmSync(resolve(WWW_DIR, webOnly), { force: true })
+  }
 
   const gradlew = resolve(ANDROID_DIR, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew')
   if (!existsSync(gradlew)) {
@@ -122,7 +132,8 @@ function main() {
     packageId: 'com.syntaxboybe.terminote',
     minAndroid: 'Android 7.0+ (API 24)',
     fileName: 'terminote-android.apk',
-    apkUrl: existingManifest.apkUrl || 'https://github.com/syntaxboybe/terminote/releases/latest/download/terminote-android.apk',
+    apkUrl: 'https://syntaxboybe.github.io/terminote/terminote-android.apk',
+    mirrorUrl: 'https://github.com/syntaxboybe/terminote/releases/latest/download/terminote-android.apk',
     releaseUrl: existingManifest.releaseUrl || 'https://github.com/syntaxboybe/terminote/releases',
     sizeBytes,
     sha256,

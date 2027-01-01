@@ -29,6 +29,9 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
+      - name: Bundle latest Android APK for same-origin Pages download
+        run: |
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/terminote-android.apk" -o ./dist/terminote-android.apk || echo "No published APK release yet; falling back to GitHub Releases link"
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

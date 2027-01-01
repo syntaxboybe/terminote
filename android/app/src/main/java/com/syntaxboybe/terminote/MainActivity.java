@@ -1,11 +1,13 @@
 package com.syntaxboybe.terminote;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -14,6 +16,8 @@ import android.provider.MediaStore;
 import android.util.Base64;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -24,65 +28,38 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
-import androidx.activity.OnBackPressedCallback;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
-import androidx.webkit.WebViewAssetLoader;
-
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends Activity {
     private static final String APP_ORIGIN_HOST = "appassets.androidplatform.net";
+    private static final String ASSET_PREFIX = "/assets/";
     private static final String START_URL = "https://appassets.androidplatform.net/assets/www/index.html";
+    private static final int REQ_FILE_CHOOSER = 4101;
 
     private FrameLayout rootContainer;
     private WebView webView;
-    @Nullable
     private ValueCallback<Uri[]> pendingFileCallback;
-
-    private final ActivityResultLauncher<Intent> fileChooserLauncher =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-                ValueCallback<Uri[]> callback = pendingFileCallback;
-                pendingFileCallback = null;
-                if (callback == null) return;
-
-                if (result.getResultCode() != RESULT_OK || result.getData() == null) {
-                    callback.onReceiveValue(null);
-                    return;
-                }
-
-                Intent data = result.getData();
-                ClipData clip = data.getClipData();
-                if (clip != null && clip.getItemCount() > 0) {
-                    Uri[] uris = new Uri[clip.getItemCount()];
-                    for (int i = 0; i < clip.getItemCount(); i++) {
-                        uris[i] = clip.getItemAt(i).getUri();
-                    }
-                    callback.onReceiveValue(uris);
-                } else if (data.getData() != null) {
-                    callback.onReceiveValue(new Uri[]{data.getData()});
-                } else {
-                    callback.onReceiveValue(null);
-                }
-            });
+    private OnBackInvokedCallback backInvokedCallback;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
-    protected void onCreate(@Nullable Bundle savedInstanceState) {
+    protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
         applySystemBarColors("#090d0b", false);
 
         rootContainer = new FrameLayout(this);
@@ -99,17 +76,23 @@ public class MainActivity extends AppCompatActivity {
         );
         setContentView(rootContainer);
 
-        ViewCompat.setOnApplyWindowInsetsListener(rootContainer, (view, windowInsets) -> {
-            Insets insets = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
-            );
-            view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-            return WindowInsetsCompat.CONSUMED;
+        rootContainer.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Insets insets = windowInsets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.ime()
+                );
+                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                return WindowInsets.CONSUMED;
+            } else {
+                view.setPadding(
+                        windowInsets.getSystemWindowInsetLeft(),
+                        windowInsets.getSystemWindowInsetTop(),
+                        windowInsets.getSystemWindowInsetRight(),
+                        windowInsets.getSystemWindowInsetBottom()
+                );
+                return windowInsets.consumeSystemWindowInsets();
+            }
         });
-
-        WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
-                .build();
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -124,18 +107,20 @@ public class MainActivity extends AppCompatActivity {
         webView.addJavascriptInterface(new TerminoteNativeBridge(), "TerminoteNative");
 
         webView.setWebViewClient(new WebViewClient() {
-            @Nullable
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return assetLoader.shouldInterceptRequest(request.getUrl());
+                Uri uri = request.getUrl();
+                if (uri == null || !APP_ORIGIN_HOST.equalsIgnoreCase(uri.getHost())) {
+                    return null;
+                }
+                return serveBundledAsset(uri.getPath());
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (uri == null) return false;
-                String host = uri.getHost();
-                if (APP_ORIGIN_HOST.equalsIgnoreCase(host)) {
+                if (APP_ORIGIN_HOST.equalsIgnoreCase(uri.getHost())) {
                     return false;
                 }
                 String scheme = uri.getScheme();
@@ -185,7 +170,7 @@ public class MainActivity extends AppCompatActivity {
                 }
 
                 try {
-                    fileChooserLauncher.launch(intent);
+                    startActivityForResult(intent, REQ_FILE_CHOOSER);
                     return true;
                 } catch (Exception error) {
                     pendingFileCallback = null;
@@ -195,24 +180,13 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-            @Override
-            public void handleOnBackPressed() {
-                webView.evaluateJavascript(
-                        "(function(){return window.__terminoteHandleBack ? !!window.__terminoteHandleBack() : false;})()",
-                        result -> {
-                            if ("true".equals(result)) {
-                                return;
-                            }
-                            if (webView.canGoBack()) {
-                                webView.goBack();
-                            } else {
-                                finish();
-                            }
-                        }
-                );
-            }
-        });
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backInvokedCallback = this::handleHardwareBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    backInvokedCallback
+            );
+        }
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
@@ -222,7 +196,61 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
-    protected void onSaveInstanceState(@NonNull Bundle outState) {
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_FILE_CHOOSER) return;
+
+        ValueCallback<Uri[]> callback = pendingFileCallback;
+        pendingFileCallback = null;
+        if (callback == null) return;
+
+        if (resultCode != RESULT_OK || data == null) {
+            callback.onReceiveValue(null);
+            return;
+        }
+
+        ClipData clip = data.getClipData();
+        if (clip != null && clip.getItemCount() > 0) {
+            Uri[] uris = new Uri[clip.getItemCount()];
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                uris[i] = clip.getItemAt(i).getUri();
+            }
+            callback.onReceiveValue(uris);
+        } else if (data.getData() != null) {
+            callback.onReceiveValue(new Uri[]{data.getData()});
+        } else {
+            callback.onReceiveValue(null);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        handleHardwareBack();
+    }
+
+    private void handleHardwareBack() {
+        if (webView == null) {
+            finish();
+            return;
+        }
+        webView.evaluateJavascript(
+                "(function(){return window.__terminoteHandleBack ? !!window.__terminoteHandleBack() : false;})()",
+                result -> {
+                    if ("true".equals(result)) {
+                        return;
+                    }
+                    if (webView.canGoBack()) {
+                        webView.goBack();
+                    } else {
+                        finish();
+                    }
+                }
+        );
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         if (webView != null) {
             webView.saveState(outState);
@@ -231,6 +259,10 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backInvokedCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback);
+            backInvokedCallback = null;
+        }
         if (pendingFileCallback != null) {
             pendingFileCallback.onReceiveValue(null);
             pendingFileCallback = null;
@@ -241,6 +273,56 @@ public class MainActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
+    private WebResourceResponse serveBundledAsset(String rawPath) {
+        if (rawPath == null || !rawPath.startsWith(ASSET_PREFIX)) {
+            return notFoundResponse();
+        }
+        String assetPath = rawPath.substring(ASSET_PREFIX.length());
+        if (assetPath.isEmpty() || assetPath.endsWith("/")) {
+            assetPath = assetPath + "index.html";
+        }
+        if (assetPath.contains("..") || assetPath.startsWith("/")) {
+            return notFoundResponse();
+        }
+        try {
+            InputStream stream = getAssets().open(assetPath);
+            String mime = guessMimeType(assetPath);
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-store");
+            return new WebResourceResponse(mime, "utf-8", 200, "OK", headers, stream);
+        } catch (IOException ignored) {
+            return notFoundResponse();
+        }
+    }
+
+    private WebResourceResponse notFoundResponse() {
+        return new WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                404,
+                "Not Found",
+                null,
+                new ByteArrayInputStream(new byte[0])
+        );
+    }
+
+    private String guessMimeType(String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".html")) return "text/html";
+        if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "application/javascript";
+        if (lower.endsWith(".css")) return "text/css";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".json") || lower.endsWith(".webmanifest")) return "application/json";
+        if (lower.endsWith(".woff2")) return "font/woff2";
+        if (lower.endsWith(".woff")) return "font/woff";
+        if (lower.endsWith(".ttf")) return "font/ttf";
+        return "application/octet-stream";
+    }
+
+    @SuppressWarnings("deprecation")
     private void applySystemBarColors(String bgHex, boolean isLight) {
         int color;
         try {
@@ -253,10 +335,30 @@ public class MainActivity extends AppCompatActivity {
         if (webView != null) webView.setBackgroundColor(color);
         window.setStatusBarColor(color);
         window.setNavigationBarColor(color);
-        View decor = window.getDecorView();
-        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decor);
-        controller.setAppearanceLightStatusBars(isLight);
-        controller.setAppearanceLightNavigationBars(isLight);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(isLight ? mask : 0, mask);
+            }
+        } else {
+            View decor = window.getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            if (isLight) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
+            } else {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
+            }
+            decor.setSystemUiVisibility(flags);
+        }
     }
 
     private String sanitizeFilename(String raw) {

@@ -34,8 +34,8 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
-            shrinkResources false
+            minifyEnabled true
+            shrinkResources true
             signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -51,15 +51,11 @@ android {
 
     packaging {
         resources {
-            excludes += ['/META-INF/{AL2.0,LGPL2.1}']
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}', 'META-INF/version-control-info.textproto']
         }
     }
 }
 
 dependencies {
-    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
-    implementation 'androidx.appcompat:appcompat:1.7.0'
-    implementation 'androidx.activity:activity:1.9.3'
-    implementation 'androidx.core:core:1.15.0'
-    implementation 'androidx.webkit:webkit:1.12.1'
+    // Zero external dependencies — pure Android Framework Activity + WebView keeps APK < 300 KB.
 }

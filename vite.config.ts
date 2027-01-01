@@ -53,10 +53,12 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
   build: {
     rollupOptions: {
-      input: {
-        main: resolve('index.html'),
-        download: resolve('download.html'),
-      },
+      input: isAndroidBuild
+        ? { main: resolve('index.html') }
+        : {
+            main: resolve('index.html'),
+            download: resolve('download.html'),
+          },
     },
   },
 })

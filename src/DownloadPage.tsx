@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { DEFAULT_RELEASE_METADATA, extractSha256FromRelease, formatApkSize } from './apkRelease'
+import { DEFAULT_RELEASE_METADATA, extractSha256FromRelease, formatApkSize, PAGES_APK_URL } from './apkRelease'
 import type { ApkReleaseMetadata, GitHubReleaseResponse } from './apkRelease'
 import BrandLogo from './BrandLogo'
 import { syncThemeFavicon, THEME_LOGO_COLORS } from './brandLogoTheme'
 import type { ThemeId } from './brandLogoTheme'
-import { GITHUB_PAGES_DOWNLOAD_URL } from './nativeBridge'
+import { GITHUB_APK_LATEST_URL, GITHUB_PAGES_DOWNLOAD_URL } from './nativeBridge'
 import { buildQrPathData, encodeQrMatrix } from './qr'
 
 const THEME_KEY = 'terminote.theme.v1'
@@ -60,7 +60,7 @@ export default function DownloadPage({
     ...DEFAULT_RELEASE_METADATA,
     ...initialMetadata,
   }))
-  const [qrMode, setQrMode] = useState<'apk' | 'page'>('apk')
+  const [qrMode, setQrMode] = useState<'page' | 'apk'>('page')
   const [copiedField, setCopiedField] = useState<'sha256' | 'url' | null>(null)
   const paletteWrapRef = useRef<HTMLDivElement>(null)
 
@@ -157,7 +157,7 @@ export default function DownloadPage({
           ...curr,
           version: version || curr.version,
           fileName: apkAsset.name || curr.fileName,
-          apkUrl: apkAsset.browser_download_url || curr.apkUrl,
+          mirrorUrl: apkAsset.browser_download_url || curr.mirrorUrl || GITHUB_APK_LATEST_URL,
           releaseUrl: gh.html_url || curr.releaseUrl,
           sizeBytes: typeof apkAsset.size === 'number' && apkAsset.size > 0 ? apkAsset.size : curr.sizeBytes,
           sha256: sha256 || curr.sha256,
@@ -172,7 +172,15 @@ export default function DownloadPage({
     return () => { cancelled = true }
   }, [disableRemoteFetch])
 
-  const qrTargetUrl = qrMode === 'apk' ? release.apkUrl : resolvedPageUrl
+  const resolvedDirectApkUrl = useMemo(() => {
+    if (release.apkUrl && /^https?:\/\//i.test(release.apkUrl)) return release.apkUrl
+    if (typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.href)) {
+      return new URL(release.apkUrl || './terminote-android.apk', window.location.href).toString()
+    }
+    return PAGES_APK_URL
+  }, [release.apkUrl])
+
+  const qrTargetUrl = qrMode === 'apk' ? resolvedDirectApkUrl : resolvedPageUrl
 
   const qrGraphic = useMemo(() => {
     const quietZone = 4
@@ -284,6 +292,14 @@ export default function DownloadPage({
               </a>
               <a
                 className="dl-secondary-btn"
+                href={release.mirrorUrl || release.releaseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                [github mirror]
+              </a>
+              <a
+                className="dl-secondary-btn"
                 href={release.releaseUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -354,20 +370,20 @@ export default function DownloadPage({
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={qrMode === 'apk'}
-                  className={qrMode === 'apk' ? 'active' : undefined}
-                  onClick={() => setQrMode('apk')}
-                >
-                  [direct apk]
-                </button>
-                <button
-                  type="button"
-                  role="tab"
                   aria-selected={qrMode === 'page'}
                   className={qrMode === 'page' ? 'active' : undefined}
                   onClick={() => setQrMode('page')}
                 >
                   [download page]
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={qrMode === 'apk'}
+                  className={qrMode === 'apk' ? 'active' : undefined}
+                  onClick={() => setQrMode('apk')}
+                >
+                  [direct apk]
                 </button>
               </div>
             </div>

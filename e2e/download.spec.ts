@@ -23,9 +23,10 @@ for (const vp of [
     const qrPathLen = await qrSvg.locator('path').evaluate((el) => (el.getAttribute('d') || '').length)
     expect(qrPathLen).toBeGreaterThan(200)
 
-    // Toggle QR target between [direct apk] and [download page]
-    await page.getByRole('tab', { name: '[download page]' }).click()
+    // Toggle QR target between [download page] (default) and [direct apk]
     await expect(page.locator('.dl-qr-url-box code')).toContainText('download.html')
+    await page.getByRole('tab', { name: '[direct apk]' }).click()
+    await expect(page.locator('.dl-qr-url-box code')).toContainText('terminote-android.apk')
 
     // Dynamic palette switching updates page theme class and computed background color
     const initialBg = await page.locator('.dl-page').evaluate((el) => getComputedStyle(el).backgroundColor)

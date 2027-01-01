@@ -2,9 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import axe from 'axe-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { extractSha256FromRelease, formatApkSize } from './apkRelease'
+import { extractSha256FromRelease, formatApkSize, PAGES_APK_URL } from './apkRelease'
 import DownloadPage from './DownloadPage'
-import { GITHUB_APK_LATEST_URL, GITHUB_PAGES_DOWNLOAD_URL } from './nativeBridge'
+import { GITHUB_PAGES_DOWNLOAD_URL } from './nativeBridge'
 
 afterEach(() => {
   cleanup()
@@ -36,18 +36,18 @@ describe('DownloadPage (Android APK + QR code)', () => {
 
     expect(screen.getByRole('heading', { name: 'Terminote for Android' })).toBeTruthy()
     const downloadLink = screen.getByRole('link', { name: /\[download apk · v0\.1\.0-beta\.8\]/i })
-    expect(downloadLink.getAttribute('href')).toBe(GITHUB_APK_LATEST_URL)
+    expect(downloadLink.getAttribute('href')).toBe(PAGES_APK_URL)
     expect(screen.getByText('1.86 MB')).toBeTruthy()
 
-    // QR code renders for direct APK by default
-    const qrSvg = screen.getByRole('img', { name: /QR code to download Terminote APK/i })
+    // QR code defaults to [download page] so mobile camera / Custom Tabs never stall on raw redirect
+    const qrSvg = screen.getByRole('img', { name: /QR code to open Terminote Android download page/i })
     expect(qrSvg.querySelector('path')?.getAttribute('d')).toBeTruthy()
-    expect(screen.getByText(GITHUB_APK_LATEST_URL)).toBeTruthy()
-
-    // Toggle to [download page] QR mode
-    fireEvent.click(screen.getByRole('tab', { name: '[download page]' }))
-    expect(screen.getByRole('img', { name: /QR code to open Terminote Android download page/i })).toBeTruthy()
     expect(screen.getByText(GITHUB_PAGES_DOWNLOAD_URL)).toBeTruthy()
+
+    // Toggle to [direct apk] QR mode (same-origin zero-redirect APK)
+    fireEvent.click(screen.getByRole('tab', { name: '[direct apk]' }))
+    expect(screen.getByRole('img', { name: /QR code to download Terminote APK/i })).toBeTruthy()
+    expect(screen.getByText(PAGES_APK_URL)).toBeTruthy()
 
     // Copy SHA-256 checksum
     fireEvent.click(screen.getByRole('button', { name: 'Copy SHA-256 checksum' }))
