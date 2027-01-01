@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   bytesToBase64,
   canInstallNativeApkUpdate,
+  fetchNativeUpdateManifest,
   getApkDownloadPageUrl,
   GITHUB_PAGES_DOWNLOAD_URL,
   isAndroidApp,
@@ -77,15 +78,22 @@ describe('nativeBridge', () => {
         calls.push(`install:${apkUrl}:${sha256}`)
         return true
       },
+      fetchUpdateManifest(this: unknown, manifestUrl: string) {
+        if (this !== bridge) throw new TypeError('Illegal invocation')
+        calls.push(`manifest:${manifestUrl}`)
+        return '{"version":"0.1.0-beta.9"}'
+      },
     }
     window.TerminoteNative = bridge
 
     expect(canInstallNativeApkUpdate()).toBe(true)
     expect(triggerNativeApkUpdate('https://syntaxboybe.github.io/terminote/terminote-android.apk', 'abc123')).toBe(true)
+    expect(fetchNativeUpdateManifest('https://syntaxboybe.github.io/terminote/apk-release.json')).toBe('{"version":"0.1.0-beta.9"}')
     saveDownloadedFile('note.md', '# Hi', 'text/markdown')
 
     expect(calls).toEqual([
       'install:https://syntaxboybe.github.io/terminote/terminote-android.apk:abc123',
+      'manifest:https://syntaxboybe.github.io/terminote/apk-release.json',
       'save:note.md',
     ])
   })

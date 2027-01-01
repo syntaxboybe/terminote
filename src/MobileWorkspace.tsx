@@ -850,7 +850,7 @@ export default function MobileWorkspace<T extends string>({
                           : updateStatus.state === 'up-to-date'
                             ? 'up to date'
                             : updateStatus.state === 'error'
-                              ? 'offline'
+                              ? (updateStatus.detail || 'retry')
                               : `v${appVersion}`}
                     </small>
                   </button>

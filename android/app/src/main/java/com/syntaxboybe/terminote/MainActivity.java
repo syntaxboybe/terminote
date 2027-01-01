@@ -427,6 +427,57 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isTrustedManifestUrl(String url) {
+        if (url == null) return false;
+        return url.equals("https://syntaxboybe.github.io/terminote/apk-release.json")
+                || url.startsWith("https://syntaxboybe.github.io/terminote/apk-release.json?");
+    }
+
+    private String fetchManifestSync(String manifestUrl) {
+        if (!isTrustedManifestUrl(manifestUrl)) return "";
+        HttpURLConnection conn = null;
+        try {
+            String currentUrl = manifestUrl;
+            for (int hops = 0; hops < 3; hops++) {
+                conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(10000);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("Connection", "close");
+                conn.setRequestProperty("Cache-Control", "no-cache");
+                conn.setInstanceFollowRedirects(false);
+                int code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String next = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (next == null || !next.startsWith("https://")) return "";
+                    currentUrl = next;
+                    continue;
+                }
+                if (code != HttpURLConnection.HTTP_OK) return "";
+                break;
+            }
+            if (conn == null) return "";
+            final int maxBytes = 65536;
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+            try (InputStream in = conn.getInputStream()) {
+                byte[] buf = new byte[4096];
+                int read;
+                int total = 0;
+                while ((read = in.read(buf)) != -1) {
+                    total += read;
+                    if (total > maxBytes) return "";
+                    baos.write(buf, 0, read);
+                }
+            }
+            return baos.toString("UTF-8");
+        } catch (Exception ignored) {
+            return "";
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     private boolean isTrustedUpdateUrl(String url) {
         if (url == null) return false;
         return (url.startsWith("https://syntaxboybe.github.io/terminote/")
@@ -577,6 +628,11 @@ public class MainActivity extends Activity {
             }
             downloadAndInstallApk(apkUrl, expectedSha256);
             return true;
+        }
+
+        @JavascriptInterface
+        public String fetchUpdateManifest(String manifestUrl) {
+            return fetchManifestSync(manifestUrl);
         }
     }
 }

@@ -4,6 +4,7 @@ export type TerminoteNativeApi = {
   saveFile?: (filename: string, mimeType: string, base64Data: string) => boolean
   setThemeColors?: (bgHex: string, isLight: boolean) => void
   installApkUpdate?: (apkUrl: string, expectedSha256: string) => boolean
+  fetchUpdateManifest?: (manifestUrl: string) => string
 }
 
 declare global {
@@ -85,6 +86,20 @@ export function triggerNativeApkUpdate(apkUrl: string, expectedSha256 = ''): boo
     }
   }
   return false
+}
+
+export function fetchNativeUpdateManifest(manifestUrl: string): string | null {
+  if (typeof window === 'undefined') return null
+  const nativeBridge = window.TerminoteNative
+  if (nativeBridge && typeof nativeBridge.fetchUpdateManifest === 'function') {
+    try {
+      const result = nativeBridge.fetchUpdateManifest(manifestUrl)
+      return typeof result === 'string' && result.trim() ? result : null
+    } catch {
+      return null
+    }
+  }
+  return null
 }
 
 export function subscribeNativeUpdateStatus(

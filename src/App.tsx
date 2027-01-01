@@ -330,7 +330,14 @@ function App() {
         currentBuildId: APP_BUILD_ID,
       })
       if (!result.ok) {
-        if (manual) setMobileUpdateStatus({ state: 'error', detail: 'Offline — could not check for updates.' })
+        if (manual) {
+          const detail = result.reason === 'offline'
+            ? 'offline'
+            : result.reason === 'timeout'
+              ? 'timed out'
+              : 'retry'
+          setMobileUpdateStatus({ state: 'error', detail })
+        }
         return
       }
       if (result.update) {
