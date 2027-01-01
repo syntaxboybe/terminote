@@ -6,7 +6,7 @@
   "apkUrl": "https://syntaxboybe.github.io/terminote/terminote-android.apk",
   "mirrorUrl": "https://github.com/syntaxboybe/terminote/releases/latest/download/terminote-android.apk",
   "releaseUrl": "https://github.com/syntaxboybe/terminote/releases",
-  "sizeBytes": 236038,
-  "sha256": "593d2870010ea285b9846bb34d83606c55dfc8df204b6089f770abea663dc230",
+  "sizeBytes": 236110,
+  "sha256": "32af0f211ae4e5a96e9786ea498302cd39cf00456cb2bf1bc264b1f3cf5565c7",
   "publishedAt": "2027-01-01"
 }

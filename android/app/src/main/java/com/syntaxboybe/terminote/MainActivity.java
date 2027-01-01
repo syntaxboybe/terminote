@@ -57,11 +57,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            getWindow().setDecorFitsSystemWindows(false);
-        }
-        applySystemBarColors("#090d0b", false);
-
         rootContainer = new FrameLayout(this);
         rootContainer.setBackgroundColor(Color.parseColor("#090d0b"));
 
@@ -75,6 +70,11 @@ public class MainActivity extends Activity {
                 )
         );
         setContentView(rootContainer);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+        }
+        applySystemBarColors("#090d0b", false);
 
         rootContainer.setOnApplyWindowInsetsListener((view, windowInsets) -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -181,11 +181,15 @@ public class MainActivity extends Activity {
         });
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            backInvokedCallback = this::handleHardwareBack;
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                    backInvokedCallback
-            );
+            try {
+                backInvokedCallback = this::handleHardwareBack;
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                        backInvokedCallback
+                );
+            } catch (Throwable ignored) {
+                backInvokedCallback = null;
+            }
         }
 
         if (savedInstanceState != null) {
@@ -289,6 +293,7 @@ public class MainActivity extends Activity {
             String mime = guessMimeType(assetPath);
             Map<String, String> headers = new HashMap<>();
             headers.put("Cache-Control", "no-store");
+            headers.put("Access-Control-Allow-Origin", "*");
             return new WebResourceResponse(mime, "utf-8", 200, "OK", headers, stream);
         } catch (IOException ignored) {
             return notFoundResponse();
@@ -331,33 +336,38 @@ public class MainActivity extends Activity {
             color = Color.parseColor("#090d0b");
         }
         Window window = getWindow();
+        if (window == null) return;
         if (rootContainer != null) rootContainer.setBackgroundColor(color);
         if (webView != null) webView.setBackgroundColor(color);
-        window.setStatusBarColor(color);
-        window.setNavigationBarColor(color);
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            WindowInsetsController controller = window.getInsetsController();
-            if (controller != null) {
-                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(isLight ? mask : 0, mask);
-            }
-        } else {
+        try {
+            window.setStatusBarColor(color);
+            window.setNavigationBarColor(color);
             View decor = window.getDecorView();
-            int flags = decor.getSystemUiVisibility();
-            if (isLight) {
-                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            if (decor == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowInsetsController controller = decor.getWindowInsetsController();
+                if (controller != null) {
+                    int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    controller.setSystemBarsAppearance(isLight ? mask : 0, mask);
                 }
             } else {
-                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                int flags = decor.getSystemUiVisibility();
+                if (isLight) {
+                    flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
+                } else {
+                    flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
                 }
+                decor.setSystemUiVisibility(flags);
             }
-            decor.setSystemUiVisibility(flags);
+        } catch (Throwable ignored) {
+            // Ignore OEM system bar tint issues.
         }
     }
 
