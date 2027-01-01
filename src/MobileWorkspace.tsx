@@ -1,0 +1,976 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { ChangeEvent, CSSProperties, FormEvent } from 'react'
+import type { Note, NoteStatus } from './backup'
+import BrandLogo from './BrandLogo'
+import Changelog from './Changelog'
+import { FONT_PRESETS, sanitizeCustomFontName } from './fonts'
+import type { FontPreference } from './fonts'
+import { hasFollowingFolderSibling } from './folders'
+import type { TableStyle } from './markdownTables'
+import MobileBoardView from './MobileBoardView'
+import MobileEditorView from './MobileEditorView'
+import { extractNoteExcerpt } from './mobileMarkdownTools'
+import type { MarkdownImageRef, StoredImage } from './noteImages'
+import { clampRadius, MAX_RADIUS, MIN_RADIUS, RADIUS_PRESETS } from './radius'
+import type { SyncMode } from './SyncModal'
+
+export type MobileTab = 'notes' | 'folders' | 'tags' | 'trash'
+
+type MobileScreen =
+  | { kind: 'tab'; tab: MobileTab }
+  | { kind: 'editor'; noteId: string; returnTab: MobileTab; initialMode: 'edit' | 'preview' }
+
+type MobileSheet = 'none' | 'settings' | 'palette' | 'font' | 'io' | 'list-more' | { kind: 'folder-actions'; folder: string }
+
+type ThemeOption<T extends string> = { value: T; label: string }
+
+type MobileWorkspaceProps<T extends string> = {
+  notes: Note[]
+  filteredNotes: Note[]
+  folders: string[]
+  visibleFolders: string[]
+  hiddenFolders: string[]
+  expandedFolders: string[]
+  showHidden: boolean
+  images: Record<string, StoredImage>
+  saveState: 'saved' | 'saving' | 'error'
+  folderFilter: string
+  query: string
+  viewMode: 'list' | 'kanban'
+  bulkSelecting: boolean
+  activeSelectedIds: string[]
+  allFilteredSelected: boolean
+  theme: T
+  themes: ThemeOption<T>[]
+  radiusPx: number
+  fontPref: FontPreference
+  syncMode: SyncMode
+  changelogOpen: boolean
+  appVersion: string
+  updateReady: boolean
+  formatDate: (timestamp: number) => string
+  formatStatusLabel: (status: NoteStatus) => string
+  onApplyUpdate: () => void
+  onSetFolderFilter: (folder: string) => void
+  onSetQuery: (query: string) => void
+  onSetViewMode: (mode: 'list' | 'kanban') => void
+  onSetTheme: (theme: T) => void
+  onSetRadiusPx: (px: number) => void
+  onSetFontPref: (pref: FontPreference) => void
+  onToggleShowHidden: () => void
+  onSetChangelogOpen: (open: boolean) => void
+  onCreateNote: (targetFolder?: string) => string
+  onUpdateNote: (noteId: string, patch: Partial<Note>) => void
+  onToggleNotePin: (noteId: string) => void
+  onToggleNoteHidden: (noteId: string) => void
+  onRequestDeleteNote: (noteId: string) => void
+  onRestoreFromTrash: (noteId: string) => void
+  onPermanentlyDelete: (noteId: string) => void
+  onEmptyTrash: () => void
+  onToggleNoteSelected: (noteId: string) => void
+  onToggleSelectAllFiltered: () => void
+  onClearBulkSelection: () => void
+  onStartBulkSelect: () => void
+  onBulkTrash: () => void
+  onBulkRestore: () => void
+  onBulkPermanentDelete: () => void
+  onAddFolder: (parent?: string | null) => void
+  onRenameFolder: (folder: string) => void
+  onDeleteFolder: (folder: string) => void
+  onToggleFolderHidden: (folder: string) => void
+  onToggleFolderExpanded: (folder: string) => void
+  onPresentNote: (noteId: string, tableStyles: Record<string, TableStyle>) => void
+  onPresentFolder: (folder: string) => void
+  onPresentFilteredNotes: () => void
+  onExportMarkdown: (note: Note) => void
+  onExportMarkdownZip: () => void
+  onImportMarkdownFiles: (event: ChangeEvent<HTMLInputElement>) => void
+  onExportJsonBackup: () => void
+  onImportJsonBackup: (event: ChangeEvent<HTMLInputElement>) => void
+  onAddImages: (files: File[]) => Promise<{ added: StoredImage[]; errors: string[] }>
+  onRemoveImageFromNote: (noteId: string, ref: MarkdownImageRef) => void
+  onRetrySave: () => void
+  onOpenSyncModal: () => void
+}
+
+export default function MobileWorkspace<T extends string>({
+  notes,
+  filteredNotes,
+  folders,
+  visibleFolders,
+  hiddenFolders,
+  expandedFolders,
+  showHidden,
+  images,
+  saveState,
+  folderFilter,
+  query,
+  viewMode,
+  bulkSelecting,
+  activeSelectedIds,
+  allFilteredSelected,
+  theme,
+  themes,
+  radiusPx,
+  fontPref,
+  syncMode,
+  changelogOpen,
+  appVersion,
+  updateReady,
+  formatDate,
+  formatStatusLabel,
+  onApplyUpdate,
+  onSetFolderFilter,
+  onSetQuery,
+  onSetViewMode,
+  onSetTheme,
+  onSetRadiusPx,
+  onSetFontPref,
+  onToggleShowHidden,
+  onSetChangelogOpen,
+  onCreateNote,
+  onUpdateNote,
+  onToggleNotePin,
+  onToggleNoteHidden,
+  onRequestDeleteNote,
+  onRestoreFromTrash,
+  onPermanentlyDelete,
+  onEmptyTrash,
+  onToggleNoteSelected,
+  onToggleSelectAllFiltered,
+  onClearBulkSelection,
+  onStartBulkSelect,
+  onBulkTrash,
+  onBulkRestore,
+  onBulkPermanentDelete,
+  onAddFolder,
+  onRenameFolder,
+  onDeleteFolder,
+  onToggleFolderHidden,
+  onToggleFolderExpanded,
+  onPresentNote,
+  onPresentFolder,
+  onPresentFilteredNotes,
+  onExportMarkdown,
+  onExportMarkdownZip,
+  onImportMarkdownFiles,
+  onExportJsonBackup,
+  onImportJsonBackup,
+  onAddImages,
+  onRemoveImageFromNote,
+  onRetrySave,
+  onOpenSyncModal,
+}: MobileWorkspaceProps<T>) {
+  const [screen, setScreen] = useState<MobileScreen>({ kind: 'tab', tab: folderFilter === 'Trash' ? 'trash' : 'notes' })
+  const [tagFilter, setTagFilter] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<MobileSheet>('none')
+  const [customRadiusDraft, setCustomRadiusDraft] = useState(String(radiusPx))
+  const [customFontDraft, setCustomFontDraft] = useState(fontPref.kind === 'custom' ? fontPref.name : '')
+
+  const activeTab: MobileTab = screen.kind === 'tab' ? screen.tab : screen.returnTab
+  const rawEditingNote = screen.kind === 'editor' ? notes.find((item) => item.id === screen.noteId) : undefined
+  const editingNote = rawEditingNote && (screen.kind === 'editor' && screen.returnTab !== 'trash' && rawEditingNote.deletedAt !== undefined)
+    ? undefined
+    : rawEditingNote
+
+  useEffect(() => {
+    if (sheet === 'none') return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setSheet('none')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [sheet])
+
+  const displayedNotes = useMemo(() => {
+    if (!tagFilter) return filteredNotes
+    const target = tagFilter.toLowerCase()
+    return filteredNotes.filter((note) => note.tags.some((t) => t.toLowerCase() === target))
+  }, [filteredNotes, tagFilter])
+
+  const pinnedNotes = useMemo(
+    () => (activeTab === 'trash' ? [] : displayedNotes.filter((note) => note.pinned === true)),
+    [activeTab, displayedNotes],
+  )
+  const recentNotes = useMemo(
+    () => (activeTab === 'trash' ? displayedNotes : displayedNotes.filter((note) => !note.pinned)),
+    [activeTab, displayedNotes],
+  )
+
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const note of notes) {
+      if (note.deletedAt !== undefined) continue
+      if (!showHidden && note.hidden) continue
+      for (const tag of note.tags) {
+        const clean = tag.trim()
+        if (!clean) continue
+        counts.set(clean, (counts.get(clean) ?? 0) + 1)
+      }
+    }
+    return [...counts.entries()].sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0]))
+  }, [notes, showHidden])
+
+  const activeThemeLabel = themes.find((item) => item.value === theme)?.label ?? theme
+  const activeFontLabel = fontPref.kind === 'custom'
+    ? fontPref.name
+    : (FONT_PRESETS.find((item) => item.id === fontPref.id)?.label ?? 'JetBrainsMono Nerd Font')
+  const syncBadgeLabel = syncMode === 'bridge' ? 'live' : syncMode === 'folder' ? 'folder' : 'local'
+
+  function switchTab(nextTab: MobileTab) {
+    onSetChangelogOpen(false)
+    onClearBulkSelection()
+    if (nextTab === 'trash') {
+      setTagFilter(null)
+      onSetFolderFilter('Trash')
+    } else if (nextTab === 'notes') {
+      if (folderFilter === 'Trash') onSetFolderFilter('All notes')
+    }
+    setScreen({ kind: 'tab', tab: nextTab })
+  }
+
+  function openNoteInEditor(note: Note, forcedMode?: 'edit' | 'preview') {
+    const initialMode = forcedMode ?? (note.body.trim().length > 0 ? 'preview' : 'edit')
+    setScreen({
+      kind: 'editor',
+      noteId: note.id,
+      returnTab: activeTab,
+      initialMode,
+    })
+  }
+
+  function handleCreateNewNote() {
+    onSetChangelogOpen(false)
+    const targetFolder = folderFilter !== 'All notes' && folderFilter !== 'Trash' ? folderFilter : ''
+    if (folderFilter === 'Trash') onSetFolderFilter('All notes')
+    setTagFilter(null)
+    const newId = onCreateNote(targetFolder)
+    setScreen({
+      kind: 'editor',
+      noteId: newId,
+      returnTab: 'notes',
+      initialMode: 'edit',
+    })
+  }
+
+  function openFolderInNotes(folder: string) {
+    setTagFilter(null)
+    onSetFolderFilter(folder)
+    setScreen({ kind: 'tab', tab: 'notes' })
+  }
+
+  function openTagInNotes(tag: string) {
+    if (folderFilter === 'Trash') onSetFolderFilter('All notes')
+    setTagFilter(tag)
+    setScreen({ kind: 'tab', tab: 'notes' })
+  }
+
+  // Fullscreen Editor view
+  if (!changelogOpen && screen.kind === 'editor' && editingNote) {
+    const returnLabel = screen.returnTab === 'trash'
+      ? 'trash'
+      : editingNote.folder
+        ? (editingNote.folder.split('/').pop() || 'notes')
+        : 'notes'
+    return (
+      <div className="m-shell">
+        <MobileEditorView
+          key={`${editingNote.id}:${screen.initialMode}`}
+          note={editingNote}
+          returnLabel={returnLabel}
+          initialMode={screen.initialMode}
+          images={images}
+          saveState={saveState}
+          formatDate={formatDate}
+          formatStatusLabel={formatStatusLabel}
+          onBack={() => setScreen({ kind: 'tab', tab: screen.returnTab })}
+          onUpdateNote={onUpdateNote}
+          onTogglePin={onToggleNotePin}
+          onToggleHidden={onToggleNoteHidden}
+          onPresentNote={onPresentNote}
+          onExportMarkdown={onExportMarkdown}
+          onDeleteNote={(id) => {
+            onRequestDeleteNote(id)
+          }}
+          onRestoreNote={(id) => {
+            onRestoreFromTrash(id)
+            setScreen({ kind: 'tab', tab: 'notes' })
+          }}
+          onPermanentDeleteNote={(id) => {
+            onPermanentlyDelete(id)
+          }}
+          onAddImages={onAddImages}
+          onRemoveImageFromNote={onRemoveImageFromNote}
+          onSelectTag={(tag) => openTagInNotes(tag)}
+          onRetrySave={onRetrySave}
+        />
+      </div>
+    )
+  }
+
+  const scopeTitle = activeTab === 'trash'
+    ? 'Trash'
+    : tagFilter
+      ? `#${tagFilter}`
+      : folderFilter === 'All notes'
+        ? 'All notes'
+        : (folderFilter.split('/').pop() || folderFilter)
+
+  function renderNoteCard(note: Note) {
+    const isBulkSelected = activeSelectedIds.includes(note.id)
+    const excerpt = extractNoteExcerpt(note.body)
+    const isTrashTab = activeTab === 'trash'
+    return (
+      <article
+        key={note.id}
+        data-note-id={note.id}
+        className={`m-note-card ${isBulkSelected ? 'bulk-selected' : ''} ${note.hidden ? 'hidden-note' : ''}`.trim()}
+      >
+        <div className="m-note-card-body">
+          {bulkSelecting && (
+            <button
+              type="button"
+              className={`m-bulk-check ${isBulkSelected ? 'checked' : ''}`}
+              aria-label={isBulkSelected ? `Deselect ${note.title || 'Untitled note'}` : `Select ${note.title || 'Untitled note'}`}
+              aria-pressed={isBulkSelected}
+              onClick={() => onToggleNoteSelected(note.id)}
+            >
+              {isBulkSelected ? '[x]' : '[ ]'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="m-note-card-main"
+            onClick={() => {
+              if (bulkSelecting) onToggleNoteSelected(note.id)
+              else openNoteInEditor(note)
+            }}
+          >
+            <div className="m-note-card-top">
+              <strong className="m-note-title">{note.title || 'Untitled note'}</strong>
+              <time className="m-note-time">{formatDate(note.updatedAt)}</time>
+            </div>
+            {excerpt && <p className="m-note-excerpt">{excerpt}</p>}
+            <div className="m-note-card-meta">
+              <span className="m-note-folder">{note.folder ? note.folder.split('/').pop() : 'unfiled'}</span>
+              <span className={`note-status ${note.status}`}>
+                <i className={note.status} aria-hidden="true" />
+                {formatStatusLabel(note.status)}
+              </span>
+            </div>
+          </button>
+        </div>
+        {isTrashTab && !bulkSelecting && (
+          <div className="m-trash-card-actions">
+            <button type="button" aria-label={`Restore ${note.title || 'Untitled note'}`} onClick={() => onRestoreFromTrash(note.id)}>
+              [restore]
+            </button>
+            <button type="button" className="danger" aria-label={`Delete ${note.title || 'Untitled note'} permanently`} onClick={() => onPermanentlyDelete(note.id)}>
+              [delete]
+            </button>
+          </div>
+        )}
+      </article>
+    )
+  }
+
+  return (
+    <div className="m-shell">
+      <header className="m-topbar">
+        <div className="m-brand">
+          <BrandLogo />
+          <span>terminote</span>
+        </div>
+        <div className="m-topbar-actions">
+          {updateReady && (
+            <button type="button" className="m-top-btn active" aria-label="Apply available update" onClick={onApplyUpdate}>
+              [update]
+            </button>
+          )}
+          <button
+            type="button"
+            className="m-top-btn"
+            aria-label="Choose theme"
+            onClick={() => {
+              setCustomRadiusDraft(String(radiusPx))
+              setSheet('palette')
+            }}
+          >
+            [palette]
+          </button>
+          <button
+            type="button"
+            className="m-top-btn"
+            aria-label="Workspace settings"
+            onClick={() => setSheet('settings')}
+          >
+            [settings]
+          </button>
+        </div>
+      </header>
+
+      <div className="m-content">
+        {changelogOpen ? (
+          <div className="m-changelog-wrap">
+            <div className="m-subhead">
+              <button type="button" className="m-back-btn" aria-label="Back to notes" onClick={() => onSetChangelogOpen(false)}>
+                [← back]
+              </button>
+            </div>
+            <Changelog version={appVersion} />
+          </div>
+        ) : activeTab === 'notes' || activeTab === 'trash' ? (
+          <section className="m-view m-notes-view" aria-label={activeTab === 'trash' ? 'Trash notes' : 'Notes list'}>
+            <div className="m-view-head">
+              <div className="m-view-title-block">
+                <h1>{scopeTitle}</h1>
+                <span>{`${displayedNotes.length} note${displayedNotes.length === 1 ? '' : 's'}`}</span>
+              </div>
+              <div className="m-view-actions">
+                {activeTab === 'notes' && (
+                  <button
+                    type="button"
+                    className={`m-tool-btn ${viewMode === 'kanban' ? 'active' : ''}`}
+                    aria-label={viewMode === 'kanban' ? 'List view' : 'Board view'}
+                    onClick={() => onSetViewMode(viewMode === 'kanban' ? 'list' : 'kanban')}
+                  >
+                    {viewMode === 'kanban' ? '[list]' : '[board]'}
+                  </button>
+                )}
+                {activeTab === 'trash' ? (
+                  <button
+                    type="button"
+                    className="m-tool-btn danger"
+                    aria-label="Empty Trash"
+                    disabled={!displayedNotes.length}
+                    onClick={onEmptyTrash}
+                  >
+                    [empty trash]
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="m-tool-btn"
+                    aria-label="More list actions"
+                    onClick={() => setSheet('list-more')}
+                  >
+                    [more]
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="m-search-row">
+              <label className="m-search">
+                <span aria-hidden="true">⌕</span>
+                <input
+                  type="text"
+                  aria-label="Search notes"
+                  value={query}
+                  onChange={(event) => onSetQuery(event.target.value)}
+                  placeholder="Search notes"
+                />
+                {query && (
+                  <button type="button" className="m-search-clear" aria-label="Clear search" onClick={() => onSetQuery('')}>
+                    [clear]
+                  </button>
+                )}
+              </label>
+            </div>
+
+            {(tagFilter || (activeTab === 'notes' && folderFilter !== 'All notes')) && (
+              <div className="m-filter-chips">
+                {activeTab === 'notes' && folderFilter !== 'All notes' && (
+                  <button
+                    type="button"
+                    className="m-filter-chip"
+                    aria-label={`Clear folder filter ${folderFilter}`}
+                    onClick={() => onSetFolderFilter('All notes')}
+                  >
+                    {`[folder: ${folderFilter.split('/').pop()} ×]`}
+                  </button>
+                )}
+                {tagFilter && (
+                  <button
+                    type="button"
+                    className="m-filter-chip"
+                    aria-label={`Clear tag filter ${tagFilter}`}
+                    onClick={() => setTagFilter(null)}
+                  >
+                    {`[#${tagFilter} ×]`}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {bulkSelecting && (
+              <div className="m-bulk-bar" role="region" aria-label="Bulk note actions">
+                <span>{`${activeSelectedIds.length} selected`}</span>
+                <div className="m-bulk-actions">
+                  <button type="button" onClick={onToggleSelectAllFiltered} disabled={!displayedNotes.length}>
+                    {allFilteredSelected ? '[deselect all]' : '[select all]'}
+                  </button>
+                  {activeTab === 'trash' ? (
+                    <>
+                      <button type="button" onClick={onBulkRestore} disabled={!activeSelectedIds.length}>[restore]</button>
+                      <button type="button" className="danger" onClick={onBulkPermanentDelete} disabled={!activeSelectedIds.length}>[delete]</button>
+                    </>
+                  ) : (
+                    <button type="button" className="danger" onClick={onBulkTrash} disabled={!activeSelectedIds.length}>[trash]</button>
+                  )}
+                  <button type="button" onClick={onClearBulkSelection}>[done]</button>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'notes' && viewMode === 'kanban' ? (
+              <MobileBoardView
+                notes={displayedNotes}
+                formatDate={formatDate}
+                onOpenNote={(note) => openNoteInEditor(note)}
+                onChangeStatus={(id, nextStatus) => onUpdateNote(id, { status: nextStatus })}
+              />
+            ) : (
+              <div className="m-notes-list">
+                {pinnedNotes.length > 0 && (
+                  <div className="m-notes-group" aria-label="Pinned notes">
+                    <h2 className="m-group-label">PINNED</h2>
+                    {pinnedNotes.map(renderNoteCard)}
+                  </div>
+                )}
+                {recentNotes.length > 0 && (
+                  <div className="m-notes-group" aria-label={activeTab === 'trash' ? 'Trashed notes' : 'Recent notes'}>
+                    {pinnedNotes.length > 0 && <h2 className="m-group-label">RECENT</h2>}
+                    {recentNotes.map(renderNoteCard)}
+                  </div>
+                )}
+                {!displayedNotes.length && (
+                  <div className="m-empty-state">
+                    <p>{activeTab === 'trash' ? 'Trash is empty.' : 'No notes found.'}</p>
+                    {activeTab === 'notes' && (
+                      <button type="button" className="primary-button" onClick={handleCreateNewNote}>
+                        [create note]
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        ) : activeTab === 'folders' ? (
+          <section className="m-view m-folders-view" aria-label="Folders">
+            <div className="m-view-head">
+              <div className="m-view-title-block">
+                <h1>Folders</h1>
+                <span>{`${visibleFolders.length} folder${visibleFolders.length === 1 ? '' : 's'}`}</span>
+              </div>
+              <div className="m-view-actions">
+                <button
+                  type="button"
+                  className={`m-tool-btn ${showHidden ? 'active' : ''}`}
+                  aria-label={showHidden ? 'Hide hidden folders' : 'Show hidden folders'}
+                  onClick={onToggleShowHidden}
+                >
+                  {showHidden ? '[hide hidden]' : '[unhide]'}
+                </button>
+                <button type="button" className="m-tool-btn active" aria-label="Add folder" onClick={() => onAddFolder(null)}>
+                  [new]
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className={`m-all-notes-row ${folderFilter === 'All notes' ? 'selected' : ''}`}
+              onClick={() => openFolderInNotes('All notes')}
+            >
+              <span>All notes</span>
+              <b>{notes.filter((note) => note.deletedAt === undefined).length}</b>
+            </button>
+
+            <div className="m-folder-list">
+              {visibleFolders.map((folder) => {
+                const parts = folder.split('/')
+                const depth = parts.length - 1
+                const hasChildren = folders.some((child) => child.startsWith(`${folder}/`))
+                const isExpanded = expandedFolders.includes(folder)
+                const count = notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length
+                return (
+                  <div
+                    key={folder}
+                    className={`m-folder-row ${folderFilter === folder ? 'selected' : ''}`}
+                    style={{ '--folder-depth': depth } as CSSProperties}
+                  >
+                    {hasChildren ? (
+                      <button
+                        type="button"
+                        className="m-folder-fold"
+                        aria-label={isExpanded ? `Collapse ${folder}` : `Expand ${folder}`}
+                        aria-expanded={isExpanded}
+                        onClick={() => onToggleFolderExpanded(folder)}
+                      >
+                        {isExpanded ? '[−]' : '[+]'}
+                      </button>
+                    ) : (
+                      <span className="m-folder-indent" aria-hidden="true">
+                        {Array.from({ length: depth }, (_, level) => {
+                          const last = level === depth - 1
+                          const branch = last ? folder : parts.slice(0, level + 2).join('/')
+                          const continues = hasFollowingFolderSibling(visibleFolders, branch)
+                          return <span key={level} className={`m-tree-pipe ${last ? 'branch' : continues ? 'line' : 'empty'}`} />
+                        })}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="m-folder-main"
+                      data-folder-name={folder}
+                      onClick={() => openFolderInNotes(folder)}
+                    >
+                      <span className="m-folder-name">{parts[parts.length - 1]}</span>
+                      <b>{count}</b>
+                    </button>
+                    <button
+                      type="button"
+                      className="m-folder-more"
+                      aria-label={`More actions for ${folder}`}
+                      onClick={() => setSheet({ kind: 'folder-actions', folder })}
+                    >
+                      [more]
+                    </button>
+                  </div>
+                )
+              })}
+              {!visibleFolders.length && (
+                <div className="m-empty-state">
+                  <p>No folders yet.</p>
+                  <button type="button" className="primary-button" aria-label="Add new folder" onClick={() => onAddFolder(null)}>
+                    [add new folder]
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        ) : (
+          <section className="m-view m-tags-view" aria-label="Tags">
+            <div className="m-view-head">
+              <div className="m-view-title-block">
+                <h1>Tags</h1>
+                <span>{`${tagCounts.length} tag${tagCounts.length === 1 ? '' : 's'}`}</span>
+              </div>
+            </div>
+            <div className="m-tag-list">
+              {tagCounts.map(([tag, count]) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className="m-tag-row"
+                  onClick={() => openTagInNotes(tag)}
+                >
+                  <span>{`#${tag}`}</span>
+                  <b>{count}</b>
+                </button>
+              ))}
+              {!tagCounts.length && (
+                <div className="m-empty-state">
+                  <p>No tags yet. Add tags inside any note to group them here.</p>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+      </div>
+
+      <nav className="m-bottom-nav" aria-label="Mobile navigation">
+        <button
+          type="button"
+          className={!changelogOpen && activeTab === 'notes' ? 'active' : undefined}
+          aria-current={!changelogOpen && activeTab === 'notes' ? 'page' : undefined}
+          onClick={() => switchTab('notes')}
+        >
+          [notes]
+        </button>
+        <button
+          type="button"
+          className={!changelogOpen && activeTab === 'folders' ? 'active' : undefined}
+          aria-current={!changelogOpen && activeTab === 'folders' ? 'page' : undefined}
+          onClick={() => switchTab('folders')}
+        >
+          [folders]
+        </button>
+        <button
+          type="button"
+          className="m-nav-new"
+          aria-label="New note"
+          onClick={handleCreateNewNote}
+        >
+          [new]
+        </button>
+        <button
+          type="button"
+          className={!changelogOpen && activeTab === 'tags' ? 'active' : undefined}
+          aria-current={!changelogOpen && activeTab === 'tags' ? 'page' : undefined}
+          onClick={() => switchTab('tags')}
+        >
+          [tags]
+        </button>
+        <button
+          type="button"
+          className={!changelogOpen && activeTab === 'trash' ? 'active' : undefined}
+          aria-current={!changelogOpen && activeTab === 'trash' ? 'page' : undefined}
+          onClick={() => switchTab('trash')}
+        >
+          [trash]
+        </button>
+      </nav>
+
+      {sheet !== 'none' && (
+        <div
+          className="m-sheet-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSheet('none')
+          }}
+        >
+          {sheet === 'settings' && (
+            <section className="m-sheet" role="dialog" aria-modal="true" aria-label="Workspace settings">
+              <div className="m-sheet-head">
+                <h2>Workspace</h2>
+                <button type="button" aria-label="Close settings" onClick={() => setSheet('none')}>[close]</button>
+              </div>
+              <div className="m-sheet-list">
+                <button type="button" onClick={() => { setSheet('none'); onOpenSyncModal() }}>
+                  <span>[sync &amp; agent bridge]</span>
+                  <small className={syncMode !== 'browser' ? 'active' : undefined}>{syncBadgeLabel}</small>
+                </button>
+                <button type="button" onClick={() => setSheet('io')}>
+                  <span>[import &amp; export]</span>
+                </button>
+                <button type="button" onClick={() => { setCustomRadiusDraft(String(radiusPx)); setSheet('palette') }}>
+                  <span>[palette]</span>
+                  <small>{activeThemeLabel}</small>
+                </button>
+                <button type="button" onClick={() => { setCustomFontDraft(fontPref.kind === 'custom' ? fontPref.name : ''); setSheet('font') }}>
+                  <span>[font]</span>
+                  <small>{activeFontLabel}</small>
+                </button>
+                <button type="button" onClick={() => { onToggleShowHidden(); setSheet('none') }}>
+                  <span>{showHidden ? '[hide hidden items]' : '[show hidden items]'}</span>
+                </button>
+                <button type="button" onClick={() => { onSetChangelogOpen(!changelogOpen); setSheet('none') }}>
+                  <span>{changelogOpen ? '[back to notes]' : '[release notes]'}</span>
+                  <small>{`v${appVersion}`}</small>
+                </button>
+                <a className="m-sheet-link" href="https://github.com/syntaxboybe/terminote" target="_blank" rel="noopener noreferrer">
+                  <span>[github]</span>
+                  <small>contribute</small>
+                </a>
+              </div>
+            </section>
+          )}
+
+          {sheet === 'palette' && (
+            <section className="m-sheet" role="dialog" aria-modal="true" aria-label="Choose theme and corner radius">
+              <div className="m-sheet-head">
+                <h2>Palette &amp; Radius</h2>
+                <button type="button" aria-label="Close palette" onClick={() => setSheet('none')}>[close]</button>
+              </div>
+              <div className="m-sheet-list">
+                {themes.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={theme === item.value ? 'selected' : undefined}
+                    onClick={() => { onSetTheme(item.value); setSheet('none') }}
+                  >
+                    <span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span>
+                    {theme === item.value && <small className="active">active</small>}
+                  </button>
+                ))}
+              </div>
+              <div className="m-sheet-sub">
+                <div className="radius-picker-head">
+                  <span>CORNER RADIUS</span>
+                  <span>{`${radiusPx}px`}</span>
+                </div>
+                <div className="radius-presets">
+                  {RADIUS_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={radiusPx === preset.px ? 'selected' : undefined}
+                      aria-pressed={radiusPx === preset.px}
+                      onClick={() => { onSetRadiusPx(preset.px); setCustomRadiusDraft(String(preset.px)) }}
+                    >
+                      {`[${preset.label} ${preset.px}px]`}
+                    </button>
+                  ))}
+                </div>
+                <form
+                  className="radius-custom-form"
+                  onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                    event.preventDefault()
+                    const next = clampRadius(customRadiusDraft)
+                    onSetRadiusPx(next)
+                    setCustomRadiusDraft(String(next))
+                  }}
+                >
+                  <input
+                    type="number"
+                    min={MIN_RADIUS}
+                    max={MAX_RADIUS}
+                    step={1}
+                    aria-label="Custom corner radius in pixels"
+                    value={customRadiusDraft}
+                    onChange={(event) => setCustomRadiusDraft(event.target.value)}
+                  />
+                  <button type="submit">[apply]</button>
+                </form>
+              </div>
+            </section>
+          )}
+
+          {sheet === 'font' && (
+            <section className="m-sheet" role="dialog" aria-modal="true" aria-label="Choose font">
+              <div className="m-sheet-head">
+                <h2>Font</h2>
+                <button type="button" aria-label="Close font picker" onClick={() => setSheet('none')}>[close]</button>
+              </div>
+              <div className="m-sheet-list">
+                {FONT_PRESETS.map((item) => {
+                  const selected = fontPref.kind === 'preset' && fontPref.id === item.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={selected ? 'selected' : undefined}
+                      style={{ fontFamily: item.stack }}
+                      onClick={() => { onSetFontPref({ kind: 'preset', id: item.id }); setSheet('none') }}
+                    >
+                      <span>{`[${item.label.toLowerCase()}]`}</span>
+                      {selected && <small className="active">active</small>}
+                    </button>
+                  )
+                })}
+              </div>
+              <form
+                className="font-custom-form m-sheet-sub"
+                onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                  event.preventDefault()
+                  const safe = sanitizeCustomFontName(customFontDraft)
+                  if (!safe) return
+                  onSetFontPref({ kind: 'custom', name: safe })
+                  setCustomFontDraft(safe)
+                  setSheet('none')
+                }}
+              >
+                <input
+                  type="text"
+                  aria-label="Custom font family"
+                  placeholder="Custom font..."
+                  value={customFontDraft}
+                  onChange={(event) => setCustomFontDraft(event.target.value)}
+                />
+                <button type="submit">[apply]</button>
+              </form>
+            </section>
+          )}
+
+          {sheet === 'io' && (
+            <section className="m-sheet" role="dialog" aria-modal="true" aria-label="Import and export">
+              <div className="m-sheet-head">
+                <h2>Import &amp; Export</h2>
+                <button type="button" aria-label="Close import and export" onClick={() => setSheet('none')}>[close]</button>
+              </div>
+              <div className="m-sheet-list">
+                <button type="button" onClick={() => { onExportMarkdownZip(); setSheet('none') }}>
+                  <span>[export markdown zip]</span>
+                </button>
+                <label className="m-sheet-file">
+                  <span>[import markdown files]</span>
+                  <input type="file" accept=".md,.zip,text/markdown,text/plain,application/zip" multiple onChange={(e) => { onImportMarkdownFiles(e); setSheet('none') }} />
+                </label>
+                <button type="button" onClick={() => { onExportJsonBackup(); setSheet('none') }}>
+                  <span>[export json backup]</span>
+                </button>
+                <label className="m-sheet-file">
+                  <span>[import json backup]</span>
+                  <input type="file" accept="application/json" onChange={(e) => { onImportJsonBackup(e); setSheet('none') }} />
+                </label>
+              </div>
+            </section>
+          )}
+
+          {sheet === 'list-more' && (
+            <section className="m-sheet" role="dialog" aria-modal="true" aria-label="List actions">
+              <div className="m-sheet-head">
+                <h2>List actions</h2>
+                <button type="button" aria-label="Close list actions" onClick={() => setSheet('none')}>[close]</button>
+              </div>
+              <div className="m-sheet-list">
+                <button
+                  type="button"
+                  disabled={!displayedNotes.length && !bulkSelecting}
+                  onClick={() => {
+                    if (bulkSelecting) onClearBulkSelection()
+                    else onStartBulkSelect()
+                    setSheet('none')
+                  }}
+                >
+                  <span>{bulkSelecting ? '[exit bulk select]' : '[select notes]'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!displayedNotes.length}
+                  onClick={() => { onPresentFilteredNotes(); setSheet('none') }}
+                >
+                  <span>[present notes as slides]</span>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {typeof sheet === 'object' && sheet.kind === 'folder-actions' && (
+            <section className="m-sheet" role="dialog" aria-modal="true" aria-label={`Folder actions for ${sheet.folder}`}>
+              <div className="m-sheet-head">
+                <h2>{sheet.folder.split('/').pop() || sheet.folder}</h2>
+                <button type="button" aria-label="Close folder actions" onClick={() => setSheet('none')}>[close]</button>
+              </div>
+              <div className="m-sheet-list">
+                <button type="button" onClick={() => { onAddFolder(sheet.folder); setSheet('none') }}>
+                  <span>[create sub-folder]</span>
+                </button>
+                <button type="button" onClick={() => {
+                  const newId = onCreateNote(sheet.folder)
+                  setSheet('none')
+                  setScreen({ kind: 'editor', noteId: newId, returnTab: 'folders', initialMode: 'edit' })
+                }}>
+                  <span>[create note here]</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!notes.some((n) => n.deletedAt === undefined && (showHidden || !n.hidden) && n.folder === sheet.folder)}
+                  onClick={() => { onPresentFolder(sheet.folder); setSheet('none') }}
+                >
+                  <span>[present folder]</span>
+                </button>
+                <button type="button" onClick={() => { onToggleFolderHidden(sheet.folder); setSheet('none') }}>
+                  <span>{hiddenFolders.includes(sheet.folder) ? '[show folder]' : '[hide folder]'}</span>
+                </button>
+                <button type="button" onClick={() => { onRenameFolder(sheet.folder); setSheet('none') }}>
+                  <span>[rename folder]</span>
+                </button>
+                <button type="button" className="danger" onClick={() => { onDeleteFolder(sheet.folder); setSheet('none') }}>
+                  <span>[delete folder]</span>
+                </button>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

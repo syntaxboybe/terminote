@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderMarkdown } from './markdown'
+
+afterEach(cleanup)
 
 describe('renderMarkdown fenced code blocks', () => {
   it('renders ``` and ~~~ fenced code blocks preserving indentation and escaping HTML', () => {
@@ -78,5 +80,25 @@ describe('renderMarkdown lists, task checklists, links, and dividers', () => {
     const orderedItems = container.querySelectorAll('ol.md-list-ordered > li')
     expect(orderedItems).toHaveLength(2)
     expect(orderedItems[0].textContent).toBe('Step one')
+  })
+
+  it('supports interactive checkbox toggles and code block [copy] buttons when callbacks are provided', () => {
+    const onToggleTaskLine = vi.fn()
+    const onCopyCode = vi.fn()
+    const md = '- [x] Sketch wireframes\n- [ ] Build editor\n\n```bash\nnpm run dev\n```'
+    render(
+      <div>
+        {renderMarkdown(md, { onToggleTaskLine, onCopyCode, copiedCodeKey: null })}
+      </div>,
+    )
+
+    const uncheckedBox = screen.getByRole('checkbox', { name: 'Check Build editor' })
+    expect(uncheckedBox.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(uncheckedBox)
+    expect(onToggleTaskLine).toHaveBeenCalledWith(1)
+
+    const copyBtn = screen.getByRole('button', { name: 'Copy code' })
+    fireEvent.click(copyBtn)
+    expect(onCopyCode).toHaveBeenCalledWith('npm run dev', 'code-3')
   })
 })

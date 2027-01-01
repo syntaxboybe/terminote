@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, ClipboardEvent, DragEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import type { Note, NoteStatus } from './backup'
 import { copyImageToClipboard } from './imageStore'
@@ -6,6 +6,7 @@ import { renderMarkdown } from './markdown'
 import { convertClipboardToTable, hasMarkdownTable } from './markdownTables'
 import type { TableStyle } from './markdownTables'
 import { convertClipboardToMarkdown } from './clipboardMarkdown'
+import { toggleTaskLineAt } from './mobileMarkdownTools'
 import { extractImageRefs, formatImageMarkdown, insertImageMarkdown } from './noteImages'
 import type { MarkdownImageRef, StoredImage } from './noteImages'
 import { normalizeTags } from './tags'
@@ -85,6 +86,7 @@ export default function EditorPane({
   const [wrapMode, setWrapMode] = useState<'auto' | 'wrap' | 'nowrap'>('auto')
   const [tableStyles, setTableStyles] = useState<Record<string, TableStyle>>({})
   const [copiedTableKey, setCopiedTableKey] = useState<string | null>(null)
+  const [copiedCodeKey, setCopiedCodeKey] = useState<string | null>(null)
 
   const paneRef = useRef<HTMLElement>(null)
   const contentSearchRef = useRef<HTMLInputElement>(null)
@@ -111,6 +113,23 @@ export default function EditorPane({
   const imageRefs = useMemo(() => (note ? extractImageRefs(note.body) : []), [note])
   const hasTables = useMemo(() => (note ? hasMarkdownTable(note.body) : false), [note])
   const noWrap = wrapMode === 'nowrap' || (wrapMode === 'auto' && hasTables)
+
+  useLayoutEffect(() => {
+    const textarea = bodyInputRef.current
+    if (!textarea) return
+    const syncMobileHeight = () => {
+      const isMobile = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 900px)').matches
+      if (!isMobile) {
+        textarea.style.height = ''
+        return
+      }
+      textarea.style.height = '0px'
+      textarea.style.height = `${Math.max(260, textarea.scrollHeight)}px`
+    }
+    syncMobileHeight()
+    window.addEventListener('resize', syncMobileHeight)
+    return () => window.removeEventListener('resize', syncMobileHeight)
+  }, [note?.id, note?.body, showPreview, noWrap])
 
   const noteTableStyles = useMemo(() => {
     if (!note) return {}
@@ -243,6 +262,16 @@ export default function EditorPane({
       setCopiedImageKey(key)
     } catch (error) {
       showImageNotice(error instanceof Error ? error.message : 'Could not copy image to clipboard.')
+    }
+  }
+
+  async function handleCopyCode(text: string, key: string) {
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text)
+      setCopiedCodeKey(key)
+      window.setTimeout(() => setCopiedCodeKey((current) => (current === key ? null : current)), 1600)
+    } catch {
+      // Ignore clipboard failure.
     }
   }
 
@@ -506,6 +535,9 @@ export default function EditorPane({
                 onChangeTableStyle: handleChangeTableStyle,
                 onCopyTable: (text, key) => { void handleCopyTable(text, key) },
                 copiedTableKey,
+                onToggleTaskLine: (lineIndex) => onUpdateNote(note.id, { body: toggleTaskLineAt(note.body, lineIndex) }),
+                onCopyCode: (text, key) => { void handleCopyCode(text, key) },
+                copiedCodeKey,
               })}
             </article>
           ) : (

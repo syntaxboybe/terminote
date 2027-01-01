@@ -13,6 +13,7 @@ export type Note = {
   updatedAt: number
   createdAt: number
   order?: number
+  pinned?: boolean
   hidden?: boolean
   deletedAt?: number
 }
@@ -43,6 +44,7 @@ export function validateBackup(value: unknown): { ok: true; notes: Note[]; folde
     if (!noteStatuses.includes(note.status as NoteStatus)) return { ok: false, error: `Note “${note.id}” has unsupported status.` }
     if (typeof note.updatedAt !== 'number' || !Number.isFinite(note.updatedAt) || typeof note.createdAt !== 'number' || !Number.isFinite(note.createdAt)) return { ok: false, error: `Note “${note.id}” needs numeric createdAt and updatedAt values.` }
     if (note.order !== undefined && (typeof note.order !== 'number' || !Number.isFinite(note.order))) return { ok: false, error: `Note “${note.id}” order must be numeric.` }
+    if (note.pinned !== undefined && typeof note.pinned !== 'boolean') return { ok: false, error: `Note “${note.id}” pinned must be boolean.` }
     if (note.hidden !== undefined && typeof note.hidden !== 'boolean') return { ok: false, error: `Note “${note.id}” hidden must be boolean.` }
     if (note.deletedAt !== undefined && (typeof note.deletedAt !== 'number' || !Number.isFinite(note.deletedAt))) return { ok: false, error: `Note “${note.id}” deletedAt must be numeric.` }
   }

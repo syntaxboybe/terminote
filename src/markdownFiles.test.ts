@@ -5,8 +5,10 @@ import type { Note } from './backup'
 const note: Note = { id: 'id-1', title: '研发 Notes', body: 'Line one\n\n**bold**', folder: 'Projects/研发', tags: ['work', 'idea'], status: 'in-progress', createdAt: 123, updatedAt: 456 }
 
 describe('Markdown file interchange', () => {
-  it('round-trips Terminote note metadata and body', () => {
+  it('round-trips Terminote note metadata and body including pinned flag', () => {
     expect(markdownToNote(noteToMarkdown(note), 'ignored.md', 'fallback-id', 'Inbox')).toEqual(note)
+    const pinnedNote: Note = { ...note, pinned: true }
+    expect(markdownToNote(noteToMarkdown(pinnedNote), 'ignored.md', 'fallback-id', 'Inbox')).toEqual(pinnedNote)
   })
   it('imports ordinary Markdown by first H1 and uses fallback folder', () => {
     expect(markdownToNote('# Hello, world\n\nText', 'file.md', 'generated-id', 'Projects')).toMatchObject({ title: 'Hello, world', body: 'Text', folder: 'Projects', id: 'generated-id' })

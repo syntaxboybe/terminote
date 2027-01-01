@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import axe from 'axe-core'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+
+const seedNotes = [
+  {
+    id: 'm-1',
+    title: 'Mobile roadmap',
+    body: '## Launch checklist\n- [x] Sketch wireframes\n- [ ] Build note editor\n\n```bash\nnpm run dev\n```',
+    folder: 'Projects/Terminote',
+    tags: ['mobile', 'design'],
+    status: 'in-progress' as const,
+    pinned: true,
+    createdAt: 1000,
+    updatedAt: 2000,
+  },
+  {
+    id: 'm-2',
+    title: 'Daily log',
+    body: 'Today progress and next steps.',
+    folder: 'Personal',
+    tags: ['daily'],
+    status: 'active' as const,
+    createdAt: 1000,
+    updatedAt: 1500,
+  },
+]
+
+function mockMobileViewport(matches: boolean) {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('max-width: 900px') ? matches : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  })
+}
+
+beforeEach(() => {
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+  localStorage.clear()
+  localStorage.setItem('terminote.notes.v1', JSON.stringify(seedNotes))
+  localStorage.setItem('terminote.folders.v1', JSON.stringify(['Projects', 'Projects/Terminote', 'Personal']))
+  mockMobileViewport(true)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('MobileWorkspace shell (<= 900px)', () => {
+  it('renders bottom nav, PINNED + RECENT note cards with excerpts, fullscreen editor with Markdown toolbar & interactive Preview checkboxes, and passes axe audit', async () => {
+    render(<App />)
+
+    // Bottom navigation with 5 thumb-zone items
+    const nav = screen.getByRole('navigation', { name: 'Mobile navigation' })
+    expect(within(nav).getByRole('button', { name: '[notes]' })).toBeTruthy()
+    expect(within(nav).getByRole('button', { name: '[folders]' })).toBeTruthy()
+    expect(within(nav).getByRole('button', { name: 'New note' })).toBeTruthy()
+    expect(within(nav).getByRole('button', { name: '[tags]' })).toBeTruthy()
+    expect(within(nav).getByRole('button', { name: '[trash]' })).toBeTruthy()
+
+    // PINNED and RECENT groups with 1-line excerpt
+    expect(screen.getByText('PINNED')).toBeTruthy()
+    expect(screen.getByText('RECENT')).toBeTruthy()
+    expect(screen.getByText('Launch checklist')).toBeTruthy()
+    expect(screen.getByText('Today progress and next steps.')).toBeTruthy()
+
+    // Passes axe accessibility audit on Notes screen
+    expect((await axe.run(document.body)).violations).toEqual([])
+
+    // Tap Mobile roadmap -> opens fullscreen Editor in Preview mode (since note has body)
+    fireEvent.click(screen.getByText('Mobile roadmap'))
+    expect(screen.queryByRole('navigation', { name: 'Mobile navigation' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Back to Terminote' })).toBeTruthy()
+
+    // Interactive Preview checkbox toggles task directly in note body
+    const taskBox = screen.getByRole('checkbox', { name: 'Check Build note editor' })
+    expect(taskBox.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(taskBox)
+    expect(screen.getByRole('checkbox', { name: 'Uncheck Build note editor' }).getAttribute('aria-checked')).toBe('true')
+
+    // Switch to [edit] tab -> sticky Markdown toolbar appears and inserts task syntax
+    fireEvent.click(screen.getByRole('tab', { name: '[edit]' }))
+    const toolbar = screen.getByRole('toolbar', { name: 'Markdown formatting' })
+    const bodyInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note body' })
+    bodyInput.setSelectionRange(bodyInput.value.length, bodyInput.value.length)
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Insert task checkbox' }))
+    expect(bodyInput.value).toContain('- [ ] ')
+
+    // Passes axe accessibility audit inside fullscreen Editor
+    expect((await axe.run(document.body)).violations).toEqual([])
+
+    // Unpin note and return to Notes list -> PINNED group disappears
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin note' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Terminote' }))
+    expect(screen.queryByText('PINNED')).toBeNull()
+    expect(screen.getByRole('navigation', { name: 'Mobile navigation' })).toBeTruthy()
+  })
+
+  it('supports Folders, Tags filtering, tabbed Board status move, and Settings bottom sheet -> SyncModal', async () => {
+    render(<App />)
+
+    // Switch to Board view and move Daily log from Active -> Doing (in-progress)
+    fireEvent.click(screen.getByRole('button', { name: 'Board view' }))
+    expect(screen.getByRole('tablist', { name: 'Board status columns' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Move Daily log to doing' }))
+    fireEvent.click(screen.getByRole('button', { name: 'List view' }))
+
+    // Switch to Tags tab and tap #mobile -> filters Notes to Mobile roadmap only
+    const nav = screen.getByRole('navigation', { name: 'Mobile navigation' })
+    fireEvent.click(within(nav).getByRole('button', { name: '[tags]' }))
+    expect(screen.getByText('#mobile')).toBeTruthy()
+    fireEvent.click(screen.getByText('#mobile'))
+    expect(screen.getByText('Mobile roadmap')).toBeTruthy()
+    expect(screen.queryByText('Daily log')).toBeNull()
+
+    // Switch to Folders tab and tap Personal -> filters Notes to Personal
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Mobile navigation' })).getByRole('button', { name: '[folders]' }))
+    fireEvent.click(document.querySelector<HTMLElement>('[data-folder-name="Personal"]')!)
+    expect(screen.getByText('Daily log')).toBeTruthy()
+    expect(screen.queryByText('Mobile roadmap')).toBeNull()
+
+    // Open Settings bottom sheet -> Sync & agent bridge opens SyncModal
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace settings' }))
+    const sheet = screen.getByRole('dialog', { name: 'Workspace settings' })
+    expect((await axe.run(document.body)).violations).toEqual([])
+    fireEvent.click(within(sheet).getByRole('button', { name: /sync & agent bridge/i }))
+    expect(screen.getByRole('dialog', { name: 'Sync & Agent Bridge' })).toBeTruthy()
+  })
+})

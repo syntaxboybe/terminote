@@ -12,6 +12,9 @@ export type RenderMarkdownOptions = {
   onChangeTableStyle?: (tableKey: string, style: TableStyle) => void
   onCopyTable?: (formattedText: string, tableKey: string) => void
   copiedTableKey?: string | null
+  onToggleTaskLine?: (lineIndex: number) => void
+  onCopyCode?: (code: string, codeKey: string) => void
+  copiedCodeKey?: string | null
 }
 
 const STANDALONE_IMAGE_PATTERN = /^\s*!\[([^\]]*)\]\(([^)\s]+)\)\s*$/
@@ -245,11 +248,35 @@ export function renderMarkdown(body: string, options?: RenderMarkdownOptions): R
         codeLines.push(candidate)
         endIndex += 1
       }
-      nodes.push(
-        <pre key={`code-${index}`} className="md-code-block" data-lang={lang}>
-          <code>{codeLines.join('\n')}</code>
-        </pre>,
-      )
+      const codeText = codeLines.join('\n')
+      const codeKey = `code-${index}`
+      if (options?.onCopyCode) {
+        const copied = options.copiedCodeKey === codeKey
+        nodes.push(
+          <div key={codeKey} className="md-code-wrap">
+            <div className="md-code-head">
+              <span className="md-code-lang">{lang || 'code'}</span>
+              <button
+                type="button"
+                className="md-code-copy"
+                aria-label="Copy code"
+                onClick={() => options.onCopyCode?.(codeText, codeKey)}
+              >
+                {copied ? '[copied]' : '[copy]'}
+              </button>
+            </div>
+            <pre className="md-code-block" data-lang={lang}>
+              <code>{codeText}</code>
+            </pre>
+          </div>,
+        )
+      } else {
+        nodes.push(
+          <pre key={codeKey} className="md-code-block" data-lang={lang}>
+            <code>{codeText}</code>
+          </pre>,
+        )
+      }
       index = endIndex
       continue
     }
@@ -289,13 +316,27 @@ export function renderMarkdown(body: string, options?: RenderMarkdownOptions): R
         const safeContent = formatInlineHtml(parsed.content)
         const indentStyle = parsed.indent > 0 ? ({ '--md-indent': parsed.indent } as CSSProperties) : undefined
         if (parsed.taskChecked !== null) {
+          const plainTaskLabel = parsed.content.replace(/[*`~[\]]/g, '').trim() || 'task'
           return (
             <li
               key={`li-${lineIndex}`}
               className={`md-task-item ${parsed.taskChecked ? 'is-checked' : ''}`.trim()}
               style={indentStyle}
             >
-              <span className="md-task-box" aria-hidden="true">{parsed.taskChecked ? '✓' : ''}</span>
+              {options?.onToggleTaskLine ? (
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={parsed.taskChecked}
+                  aria-label={`${parsed.taskChecked ? 'Uncheck' : 'Check'} ${plainTaskLabel}`}
+                  className="md-task-box md-task-toggle"
+                  onClick={() => options.onToggleTaskLine?.(lineIndex)}
+                >
+                  {parsed.taskChecked ? '✓' : ''}
+                </button>
+              ) : (
+                <span className="md-task-box" aria-hidden="true">{parsed.taskChecked ? '✓' : ''}</span>
+              )}
               <span className="md-task-text" dangerouslySetInnerHTML={{ __html: safeContent }} />
             </li>
           )

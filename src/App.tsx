@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, CSSProperties, DragEvent, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import './App.css'
+import './mobile.css'
 import './theme-overrides.css'
 import './theme-picker-overrides.css'
 import { mergeNotes, validateBackup } from './backup'
@@ -22,6 +23,8 @@ import { syncThemeFavicon } from './brandLogoTheme'
 import SlideDeck from './SlideDeck'
 import SyncModal from './SyncModal'
 import type { SyncMode } from './SyncModal'
+import MobileWorkspace from './MobileWorkspace'
+import { useIsMobile } from './useIsMobile'
 import { pickVaultDirectory, supportsLocalFolderVault, syncDirectoryVault } from './vaultSync'
 import type { VaultDirHandle } from './vaultSync'
 import {
@@ -228,6 +231,7 @@ function App() {
   } | null>(null)
   const [updateReady, setUpdateReady] = useState(false)
   const [vimMode, setVimMode] = useState<'normal' | 'insert'>('normal')
+  const isMobile = useIsMobile(900)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const editorHandlesRef = useRef<Map<string, EditorPaneHandle>>(new Map())
   const updateMonitorRef = useRef<PwaUpdateMonitor | null>(null)
@@ -1659,12 +1663,13 @@ function App() {
     setNotes((all) => all.map((note) => note.id === noteId ? { ...note, ...patch, updatedAt: Date.now() } : note))
   }
 
-  function createNote(targetFolder?: string, targetPaneId?: string) {
+  function createNote(targetFolder?: string, targetPaneId?: string): string {
     const id = crypto.randomUUID()
     const note: Note = { id, title: 'Untitled note', body: '', folder: targetFolder ?? (folderFilter === 'All notes' || folderFilter === 'Trash' ? '' : folderFilter), tags: [], status: 'active', createdAt: Date.now(), updatedAt: Date.now(), order: Date.now() }
     setNotes((all) => [note, ...all])
     assignNoteToEditor(id, false, targetPaneId)
     setMobileNav(false)
+    return id
   }
 
   function startNoteDrag(event: DragEvent<HTMLElement>, note: Note) {
@@ -1679,6 +1684,16 @@ function App() {
 
   function toggleNoteHidden(noteId: string) {
     setNotes((all) => all.map((note) => note.id === noteId ? { ...note, hidden: !note.hidden, updatedAt: Date.now() } : note))
+  }
+
+  function toggleNotePinned(noteId: string) {
+    setNotes((all) => all.map((note) => {
+      if (note.id !== noteId) return note
+      const next: Note = { ...note, updatedAt: Math.max(Date.now(), note.updatedAt + 1) }
+      if (note.pinned) delete next.pinned
+      else next.pinned = true
+      return next
+    }))
   }
 
   function toggleFolderHidden(folder: string) {
@@ -2506,6 +2521,84 @@ function App() {
 
   return (
     <main className={`app-shell theme-${theme}`}>
+      {isMobile ? (
+        <MobileWorkspace
+          notes={notes}
+          filteredNotes={filteredNotes}
+          folders={folders}
+          visibleFolders={visibleFolders}
+          hiddenFolders={hiddenFolders}
+          expandedFolders={expandedFolders}
+          showHidden={showHidden}
+          images={images}
+          saveState={saveState}
+          folderFilter={folderFilter}
+          query={query}
+          viewMode={viewMode}
+          bulkSelecting={bulkSelecting}
+          activeSelectedIds={activeSelectedIds}
+          allFilteredSelected={allFilteredSelected}
+          theme={theme}
+          themes={themes}
+          radiusPx={radiusPx}
+          fontPref={fontPref}
+          syncMode={syncMode}
+          changelogOpen={changelogOpen}
+          appVersion={APP_VERSION}
+          updateReady={updateReady}
+          formatDate={formatDate}
+          formatStatusLabel={formatStatusLabel}
+          onApplyUpdate={() => updateMonitorRef.current?.applyUpdate()}
+          onSetFolderFilter={setFolderFilter}
+          onSetQuery={setQuery}
+          onSetViewMode={setViewMode}
+          onSetTheme={setTheme}
+          onSetRadiusPx={setRadiusPx}
+          onSetFontPref={setFontPref}
+          onToggleShowHidden={() => setShowHidden((value) => !value)}
+          onSetChangelogOpen={setChangelogOpen}
+          onCreateNote={(targetFolder) => createNote(targetFolder)}
+          onUpdateNote={updateNoteById}
+          onToggleNotePin={toggleNotePinned}
+          onToggleNoteHidden={toggleNoteHidden}
+          onRequestDeleteNote={requestDeleteNote}
+          onRestoreFromTrash={restoreFromTrash}
+          onPermanentlyDelete={permanentlyDelete}
+          onEmptyTrash={emptyTrash}
+          onToggleNoteSelected={toggleNoteSelected}
+          onToggleSelectAllFiltered={toggleSelectAllFiltered}
+          onClearBulkSelection={clearBulkSelection}
+          onStartBulkSelect={() => setBulkState({ scope: folderFilter, active: true, ids: [] })}
+          onBulkTrash={requestBulkTrash}
+          onBulkRestore={bulkRestoreFromTrash}
+          onBulkPermanentDelete={requestBulkPermanentDelete}
+          onAddFolder={addFolder}
+          onRenameFolder={renameFolder}
+          onDeleteFolder={deleteFolder}
+          onToggleFolderHidden={toggleFolderHidden}
+          onToggleFolderExpanded={toggleFolderExpanded}
+          onPresentNote={(noteId, styles) => {
+            const target = notes.find((item) => item.id === noteId)
+            setPresentingState({
+              deckTitle: target?.title || 'Untitled note',
+              noteIds: [noteId],
+              tableStylesByNoteId: { [noteId]: styles },
+            })
+          }}
+          onPresentFolder={presentFolder}
+          onPresentFilteredNotes={presentFilteredNotes}
+          onExportMarkdown={exportMarkdownNote}
+          onExportMarkdownZip={exportMarkdownZip}
+          onImportMarkdownFiles={importMarkdownFiles}
+          onExportJsonBackup={exportNotes}
+          onImportJsonBackup={importNotes}
+          onAddImages={handleAddImages}
+          onRemoveImageFromNote={handleRemoveImageFromNote}
+          onRetrySave={() => { const result = persistNotes(localStorage, STORAGE_KEY, notes); setSaveState(result.ok ? 'saved' : 'error') }}
+          onOpenSyncModal={() => setSyncModalOpen(true)}
+        />
+      ) : (
+        <>
       <header className="topbar">
         <button className="icon-button nav-toggle" onClick={() => setMobileNav((open) => !open)} aria-label="Toggle navigation">[menu]</button>
         <div className="brand"><BrandLogo /><span>terminote</span></div>
@@ -2553,6 +2646,8 @@ function App() {
             </button>
           ))}
         </div>
+      )}
+        </>
       )}
       {confirmation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmation(null) }}><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-copy"><p className="modal-eyebrow">confirmation required</p><h2 id="confirm-title">{confirmation.title}</h2><p>{confirmation.message}</p></div><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setConfirmation(null)}><span>[cancel]</span><kbd>n</kbd></button><button className="modal-confirm" aria-label={confirmation.confirmLabel} onClick={() => { confirmation.onConfirm(); setConfirmation(null) }}><span>{`[${confirmation.confirmLabel.toLowerCase()}]`}</span><kbd>y</kbd></button></div></section></div>}
       {renameTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRenameTarget(null) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="rename-title">Rename folder</h2><p>{renameTarget.includes('/') ? `Choose a new name inside ${renameTarget.slice(0, renameTarget.lastIndexOf('/'))}.` : 'Choose a new name for this folder.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitRename() } if (event.key === 'Escape') setRenameTarget(null) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setRenameTarget(null)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label="Rename folder" onClick={submitRename}><span>[rename folder]</span><kbd>enter</kbd></button></div></section></div>}

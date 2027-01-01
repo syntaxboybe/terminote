@@ -157,6 +157,7 @@ export function noteToVaultMarkdown(note) {
     createdAt: note.createdAt,
     updatedAt: note.updatedAt,
   }
+  if (note.pinned) metadata.pinned = true
   if (note.hidden) metadata.hidden = true
   if (typeof note.deletedAt === 'number') metadata.deletedAt = note.deletedAt
   const frontmatter = Object.entries(metadata)
@@ -214,6 +215,7 @@ export function vaultMarkdownToNote(text, relativeFilePath, mtimeMs = Date.now()
     createdAt: typeof metadata.createdAt === 'number' ? metadata.createdAt : Math.round(mtimeMs),
     updatedAt: typeof metadata.updatedAt === 'number' ? metadata.updatedAt : Math.round(mtimeMs),
   }
+  if (metadata.pinned === true) note.pinned = true
   if (metadata.hidden === true) note.hidden = true
   if (typeof metadata.deletedAt === 'number') note.deletedAt = metadata.deletedAt
   else if (inTrash) note.deletedAt = note.updatedAt
@@ -444,6 +446,7 @@ export async function createNote(vaultRoot, options) {
     status,
     createdAt: now,
     updatedAt: now,
+    ...(options.pinned === true ? { pinned: true } : {}),
   }
 
   const { folders, pathById } = await readVault(vaultRoot)
@@ -477,6 +480,10 @@ export async function updateNote(vaultRoot, options) {
     tags: options.tags !== undefined ? normalizeTags(options.tags) : existing.tags,
     status: nextStatus,
     updatedAt: now,
+  }
+  if (options.pinned !== undefined) {
+    if (options.pinned) updated.pinned = true
+    else delete updated.pinned
   }
   if (options.hidden !== undefined) {
     if (options.hidden) updated.hidden = true
@@ -597,6 +604,7 @@ export async function syncVaultState(vaultRoot, payload) {
       status: NOTE_STATUSES.includes(rawNote.status) ? rawNote.status : 'active',
       createdAt: typeof rawNote.createdAt === 'number' ? rawNote.createdAt : Date.now(),
       updatedAt: typeof rawNote.updatedAt === 'number' ? rawNote.updatedAt : Date.now(),
+      ...(rawNote.pinned ? { pinned: true } : {}),
       ...(rawNote.hidden ? { hidden: true } : {}),
       ...(typeof rawNote.deletedAt === 'number' ? { deletedAt: rawNote.deletedAt } : {}),
     }

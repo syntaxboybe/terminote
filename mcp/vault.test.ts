@@ -151,5 +151,12 @@ describe('mcp/vault', () => {
     expect(merged.notes.find((n) => n.id === 'browser-new')?.title).toBe('From Browser')
     expect(merged.notes.find((n) => n.id === b.id)).toBeUndefined()
     expect(merged.folders).toEqual(expect.arrayContaining(['Work', 'Personal', 'EmptyFolder']))
+
+    const pinned = await createNote(vaultDir, { title: 'Pinned Note', body: 'Important', pinned: true })
+    expect(pinned.pinned).toBe(true)
+    const reloaded = await readNote(vaultDir, { id: pinned.id })
+    expect(reloaded.pinned).toBe(true)
+    const unpinned = await updateNote(vaultDir, { id: pinned.id, pinned: false })
+    expect(unpinned.pinned).toBeUndefined()
   })
 })

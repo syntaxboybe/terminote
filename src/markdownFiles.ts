@@ -21,6 +21,7 @@ export function noteToMarkdown(note: Note) {
     createdAt: note.createdAt,
     updatedAt: note.updatedAt,
   }
+  if (note.pinned) metadata.pinned = true
   if (note.hidden) metadata.hidden = true
   if (typeof note.deletedAt === 'number') metadata.deletedAt = note.deletedAt
   return `---\n${Object.entries(metadata).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n')}\n---\n\n# ${note.title || 'Untitled note'}\n\n${note.body}`
@@ -61,6 +62,7 @@ export function markdownToNote(text: string, filename: string, id: string, fallb
     createdAt: typeof metadata.createdAt === 'number' ? metadata.createdAt : now,
     updatedAt: typeof metadata.updatedAt === 'number' ? metadata.updatedAt : now,
   }
+  if (metadata.pinned === true) note.pinned = true
   if (metadata.hidden === true) note.hidden = true
   if (typeof metadata.deletedAt === 'number') note.deletedAt = metadata.deletedAt
   return note
