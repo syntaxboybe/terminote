@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -55,6 +55,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  sessionStorage.clear()
+  delete window.TerminoteNative
+  delete window.__terminoteUpdateStatus
   vi.restoreAllMocks()
 })
 
@@ -150,5 +153,45 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     expect((await axe.run(document.body)).violations).toEqual([])
     fireEvent.click(within(sheet).getByRole('button', { name: /sync & agent bridge/i }))
     expect(screen.getByRole('dialog', { name: 'Sync & Agent Bridge' })).toBeTruthy()
+  })
+
+  it('shows in-app update confirmation modal in Android APK, supports [later] -> topbar [update], and triggers native installer on [update now]', async () => {
+    const installApkUpdate = vi.fn(() => true)
+    window.TerminoteNative = { installApkUpdate }
+    const sha = 'b'.repeat(64)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({
+        version: '0.1.0-beta.9',
+        buildId: '20270102100000',
+        apkUrl: 'https://syntaxboybe.github.io/terminote/terminote-android.apk',
+        sizeBytes: 245000,
+        sha256: sha,
+      }), { status: 200 }),
+    )
+
+    render(<App />)
+
+    const updateDialog = await screen.findByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.9?' })
+    expect(updateDialog).toBeTruthy()
+    expect((await axe.run(document.body)).violations).toEqual([])
+
+    // Dismiss with [later] -> modal closes, topbar [update] badge remains visible
+    fireEvent.click(within(updateDialog).getByRole('button', { name: '[later]' }))
+    expect(screen.queryByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.9?' })).toBeNull()
+    const topUpdateBtn = screen.getByRole('button', { name: 'Update available' })
+    expect(topUpdateBtn).toBeTruthy()
+
+    // Reopen via topbar [update] and confirm [update now]
+    fireEvent.click(topUpdateBtn)
+    const reopened = screen.getByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.9?' })
+    fireEvent.click(within(reopened).getByRole('button', { name: '[update now]' }))
+
+    await waitFor(() => {
+      expect(installApkUpdate).toHaveBeenCalledWith(
+        'https://syntaxboybe.github.io/terminote/terminote-android.apk',
+        sha,
+      )
+    })
+    expect(screen.getByText(/Downloading update package/i)).toBeTruthy()
   })
 })

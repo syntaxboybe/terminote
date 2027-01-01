@@ -1512,6 +1512,41 @@
   }
 }
 
+/* Mobile in-app update confirmation modal */
+.m-update-backdrop {
+  z-index: 48;
+}
+
+.m-update-eyebrow {
+  color: var(--green);
+}
+
+.m-update-status {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius);
+  background: var(--black);
+  color: var(--green);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.m-update-warn {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.m-update-error {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.m-update-error a {
+  color: var(--green);
+  text-decoration: underline;
+}
+
 @media (max-height: 520px) and (max-width: 960px) {
   .slide-deck-viewport {
     padding: 12px clamp(16px, 4vw, 32px);

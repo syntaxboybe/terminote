@@ -60,8 +60,19 @@ import {
   swapPanesById,
 } from './paneTree'
 import type { PaneDirection, PaneKind, PaneLeaf, PaneNode, SplitDirection } from './paneTree'
-import { APP_VERSION } from './version'
-import { getApkDownloadPageUrl, isAndroidApp, registerAndroidBackHandler, saveDownloadedFile } from './nativeBridge'
+import { APP_BUILD_ID, APP_VERSION } from './version'
+import {
+  canInstallNativeApkUpdate,
+  getApkDownloadPageUrl,
+  isAndroidApp,
+  registerAndroidBackHandler,
+  saveDownloadedFile,
+  subscribeNativeUpdateStatus,
+  triggerNativeApkUpdate,
+} from './nativeBridge'
+import type { NativeUpdateState } from './nativeBridge'
+import { checkForApkUpdate, dismissUpdateKey, isUpdateDismissed } from './mobileUpdate'
+import type { AvailableMobileUpdate } from './mobileUpdate'
 import { createPwaUpdateMonitor } from './pwaUpdate'
 import type { PwaUpdateMonitor } from './pwaUpdate'
 import { FONT_PRESETS, loadFontPreference, resolveFontStack, sanitizeCustomFontName, saveFontPreference } from './fonts'
@@ -242,6 +253,12 @@ function App() {
     insertAt?: { start: number; end: number }
   } | null>(null)
   const [updateReady, setUpdateReady] = useState(false)
+  const [mobileApkUpdate, setMobileApkUpdate] = useState<AvailableMobileUpdate | null>(null)
+  const [mobileUpdatePromptOpen, setMobileUpdatePromptOpen] = useState(false)
+  const [mobileUpdateStatus, setMobileUpdateStatus] = useState<{
+    state: NativeUpdateState | 'checking' | 'up-to-date' | 'idle'
+    detail?: string
+  }>({ state: 'idle' })
   const [vimMode, setVimMode] = useState<'normal' | 'insert'>('normal')
   const isMobile = useIsMobile(900)
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -261,7 +278,19 @@ function App() {
     notesRef.current = notes
     foldersRef.current = folders
   }, [notes, folders])
-  const isSafeToAutoUpdate = saveState === 'saved' && !confirmation && !renameTarget && !newFolderOpen && !keybindHelp && !syncModalOpen && !presentingState && !sketchTarget
+  const activeMobileUpdate = useMemo<AvailableMobileUpdate | null>(() => {
+    if (mobileApkUpdate) return mobileApkUpdate
+    if (updateReady) {
+      return {
+        kind: 'pwa',
+        key: `pwa:${APP_VERSION}`,
+        version: APP_VERSION,
+        downloadPageUrl: getApkDownloadPageUrl(import.meta.env.BASE_URL),
+      }
+    }
+    return null
+  }, [mobileApkUpdate, updateReady])
+  const isSafeToAutoUpdate = !isMobile && saveState === 'saved' && !confirmation && !renameTarget && !newFolderOpen && !keybindHelp && !syncModalOpen && !presentingState && !sketchTarget && !mobileUpdatePromptOpen
   const registerEditorHandle = useCallback((paneId: string, handle: EditorPaneHandle | null) => {
     if (handle) editorHandlesRef.current.set(paneId, handle)
     else editorHandlesRef.current.delete(paneId)
@@ -277,6 +306,7 @@ function App() {
 
   useEffect(() => {
     return registerAndroidBackHandler(() => {
+      if (mobileUpdatePromptOpen) { setMobileUpdatePromptOpen(false); return true }
       if (sketchTarget) { setSketchTarget(null); return true }
       if (presentingState) { setPresentingState(null); return true }
       if (confirmation) { setConfirmation(null); return true }
@@ -287,7 +317,102 @@ function App() {
       if (changelogOpen) { setChangelogOpen(false); return true }
       return false
     })
-  }, [sketchTarget, presentingState, confirmation, renameTarget, newFolderOpen, syncModalOpen, keybindHelp, changelogOpen])
+  }, [mobileUpdatePromptOpen, sketchTarget, presentingState, confirmation, renameTarget, newFolderOpen, syncModalOpen, keybindHelp, changelogOpen])
+
+  const runMobileUpdateCheck = useCallback(async (manual: boolean) => {
+    if (manual) setMobileUpdateStatus({ state: 'checking' })
+    if (isAndroidApp()) {
+      const result = await checkForApkUpdate({
+        currentVersion: APP_VERSION,
+        currentBuildId: APP_BUILD_ID,
+      })
+      if (!result.ok) {
+        if (manual) setMobileUpdateStatus({ state: 'error', detail: 'Offline — could not check for updates.' })
+        return
+      }
+      if (result.update) {
+        setMobileApkUpdate(result.update)
+        setMobileUpdateStatus({ state: 'idle' })
+        if (manual || !isUpdateDismissed(result.update.key)) {
+          setMobileUpdatePromptOpen(true)
+        }
+      } else if (manual) {
+        setMobileUpdateStatus({ state: 'up-to-date', detail: `v${APP_VERSION} is up to date.` })
+      }
+      return
+    }
+
+    if (updateReady) {
+      setMobileUpdateStatus({ state: 'idle' })
+      setMobileUpdatePromptOpen(true)
+      return
+    }
+    if ('serviceWorker' in navigator) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration()
+        await reg?.update()
+      } catch {
+        // Ignore offline SW update error.
+      }
+    }
+    if (manual) {
+      setMobileUpdateStatus({ state: 'up-to-date', detail: `v${APP_VERSION} is up to date.` })
+    }
+  }, [updateReady])
+
+  useEffect(() => {
+    if (!isMobile || !updateReady) return
+    const key = `pwa:${APP_VERSION}`
+    if (!isUpdateDismissed(key)) {
+      setMobileUpdatePromptOpen(true)
+    }
+  }, [isMobile, updateReady])
+
+  useEffect(() => {
+    if (!isAndroidApp()) return
+    const unsubStatus = subscribeNativeUpdateStatus((state, detail) => {
+      setMobileUpdateStatus({ state, detail })
+    })
+    void runMobileUpdateCheck(false)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void runMobileUpdateCheck(false)
+    }
+    const onOnline = () => { void runMobileUpdateCheck(false) }
+    const timer = window.setInterval(() => { void runMobileUpdateCheck(false) }, 5 * 60_000)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onOnline)
+    return () => {
+      unsubStatus()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', onOnline)
+    }
+  }, [runMobileUpdateCheck])
+
+  function handleDismissMobileUpdate() {
+    if (activeMobileUpdate) dismissUpdateKey(activeMobileUpdate.key)
+    setMobileUpdatePromptOpen(false)
+  }
+
+  function handleConfirmMobileUpdate() {
+    if (!activeMobileUpdate) return
+    if (activeMobileUpdate.kind === 'pwa') {
+      setMobileUpdatePromptOpen(false)
+      updateMonitorRef.current?.applyUpdate()
+      return
+    }
+    if (activeMobileUpdate.apkUrl && canInstallNativeApkUpdate()) {
+      setMobileUpdateStatus({ state: 'downloading' })
+      const started = triggerNativeApkUpdate(activeMobileUpdate.apkUrl, activeMobileUpdate.sha256 || '')
+      if (!started) {
+        setMobileUpdateStatus({ state: 'error', detail: 'Could not start in-app installer.' })
+      }
+      return
+    }
+    const fallbackUrl = activeMobileUpdate.apkUrl || activeMobileUpdate.downloadPageUrl
+    window.open(fallbackUrl, '_blank', 'noopener,noreferrer')
+    setMobileUpdatePromptOpen(false)
+  }
 
   useEffect(() => {
     if (!import.meta.env.PROD || !('serviceWorker' in navigator) || isAndroidApp()) return
@@ -2598,10 +2723,16 @@ function App() {
           syncMode={syncMode}
           changelogOpen={changelogOpen}
           appVersion={APP_VERSION}
-          updateReady={updateReady}
+          updateReady={Boolean(activeMobileUpdate)}
+          availableUpdate={activeMobileUpdate}
+          updatePromptOpen={mobileUpdatePromptOpen}
+          updateStatus={mobileUpdateStatus}
           formatDate={formatDate}
           formatStatusLabel={formatStatusLabel}
-          onApplyUpdate={() => updateMonitorRef.current?.applyUpdate()}
+          onApplyUpdate={handleConfirmMobileUpdate}
+          onOpenUpdatePrompt={() => { setMobileUpdateStatus({ state: 'idle' }); setMobileUpdatePromptOpen(true) }}
+          onDismissUpdatePrompt={handleDismissMobileUpdate}
+          onCheckForUpdates={() => { void runMobileUpdateCheck(true) }}
           onSetFolderFilter={setFolderFilter}
           onSetQuery={setQuery}
           onSetViewMode={setViewMode}

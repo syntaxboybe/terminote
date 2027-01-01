@@ -10,6 +10,7 @@ import { syncVersionFromChangelog } from './scripts/sync-version.mjs'
 const isAndroidBuild = process.env.TERMINOTE_ANDROID === '1'
 const base = isAndroidBuild ? './' : process.env.GITHUB_ACTIONS ? '/terminote/' : '/'
 const appVersion = syncVersionFromChangelog().version
+const appBuildId = process.env.TERMINOTE_BUILD_ID || new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14)
 
 function changelogVersionPlugin(): Plugin {
   const changelogPath = resolve('CHANGELOG.md')
@@ -50,7 +51,10 @@ function pwaPlugin(): Plugin {
 export default defineConfig({
   plugins: [react(), changelogVersionPlugin(), pwaPlugin()],
   base,
-  define: { __APP_VERSION__: JSON.stringify(appVersion) },
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+    __APP_BUILD_ID__: JSON.stringify(appBuildId),
+  },
   build: {
     rollupOptions: {
       input: isAndroidBuild

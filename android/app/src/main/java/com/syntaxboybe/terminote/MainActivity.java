@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.View;
 import android.view.Window;
@@ -37,6 +38,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -416,6 +420,123 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isTrustedUpdateUrl(String url) {
+        if (url == null) return false;
+        return (url.startsWith("https://syntaxboybe.github.io/terminote/")
+                || url.startsWith("https://github.com/syntaxboybe/terminote/"))
+                && url.endsWith(".apk");
+    }
+
+    private void notifyUpdateStatus(String state, String detail) {
+        String safeState = state == null ? "" : state.replace("'", "");
+        String safeDetail = detail == null ? "" : detail.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+        runOnUiThread(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "if(window.__terminoteUpdateStatus){window.__terminoteUpdateStatus('" + safeState + "','" + safeDetail + "');}",
+                        null
+                );
+            }
+        });
+    }
+
+    private void launchApkInstaller(File apkFile) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+            notifyUpdateStatus("permission", "Allow Install unknown apps for Terminote, then tap Update again.");
+            try {
+                Intent permIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())
+                );
+                startActivity(permIntent);
+            } catch (Exception ignored) {
+                notifyUpdateStatus("error", "Enable Install unknown apps in Android Settings.");
+            }
+            return;
+        }
+
+        try {
+            Uri contentUri = ApkUpdateProvider.getUpdateUri();
+            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            installIntent.setDataAndType(contentUri, ApkUpdateProvider.APK_MIME);
+            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            notifyUpdateStatus("installing", "");
+            startActivity(installIntent);
+        } catch (Exception error) {
+            notifyUpdateStatus("error", "Could not open Android installer.");
+        }
+    }
+
+    private void downloadAndInstallApk(String apkUrl, String expectedSha256) {
+        notifyUpdateStatus("downloading", "");
+        new Thread(() -> {
+            File target = ApkUpdateProvider.getUpdateFile(MainActivity.this);
+            File temp = new File(target.getParentFile(), ApkUpdateProvider.UPDATE_FILE_NAME + ".tmp");
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = apkUrl;
+                for (int hops = 0; hops < 5; hops++) {
+                    conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setInstanceFollowRedirects(false);
+                    int code = conn.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String next = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (next == null || !next.startsWith("https://")) {
+                            throw new IOException("Untrusted redirect");
+                        }
+                        currentUrl = next;
+                        continue;
+                    }
+                    if (code != HttpURLConnection.HTTP_OK) {
+                        throw new IOException("HTTP " + code);
+                    }
+                    break;
+                }
+                if (conn == null) throw new IOException("Connection failed");
+
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                long total = 0;
+                final long maxBytes = 25L * 1024L * 1024L;
+                try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(temp)) {
+                    byte[] buffer = new byte[16384];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        total += read;
+                        if (total > maxBytes) throw new IOException("APK exceeds size limit");
+                        digest.update(buffer, 0, read);
+                        out.write(buffer, 0, read);
+                    }
+                    out.flush();
+                }
+
+                if (expectedSha256 != null && expectedSha256.trim().length() == 64) {
+                    byte[] hashBytes = digest.digest();
+                    StringBuilder hex = new StringBuilder(64);
+                    for (byte b : hashBytes) hex.append(String.format(Locale.ROOT, "%02x", b));
+                    if (!expectedSha256.trim().equalsIgnoreCase(hex.toString())) {
+                        temp.delete();
+                        notifyUpdateStatus("error", "Update checksum verification failed.");
+                        return;
+                    }
+                }
+
+                if (target.exists()) target.delete();
+                if (!temp.renameTo(target)) {
+                    throw new IOException("Could not finalize downloaded APK");
+                }
+                runOnUiThread(() -> launchApkInstaller(target));
+            } catch (Exception ignored) {
+                if (temp.exists()) temp.delete();
+                notifyUpdateStatus("error", "Download failed — use browser download instead.");
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+
     private class TerminoteNativeBridge {
         @JavascriptInterface
         public boolean saveFile(String filename, String mimeType, String base64Data) {
@@ -438,6 +559,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setThemeColors(String bgHex, boolean isLight) {
             runOnUiThread(() -> applySystemBarColors(bgHex, isLight));
+        }
+
+        @JavascriptInterface
+        public boolean installApkUpdate(String apkUrl, String expectedSha256) {
+            if (!isTrustedUpdateUrl(apkUrl)) {
+                notifyUpdateStatus("error", "Untrusted update URL.");
+                return false;
+            }
+            downloadAndInstallApk(apkUrl, expectedSha256);
+            return true;
         }
     }
 }

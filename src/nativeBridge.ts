@@ -1,12 +1,16 @@
+export type NativeUpdateState = 'downloading' | 'installing' | 'permission' | 'error'
+
 export type TerminoteNativeApi = {
   saveFile?: (filename: string, mimeType: string, base64Data: string) => boolean
   setThemeColors?: (bgHex: string, isLight: boolean) => void
+  installApkUpdate?: (apkUrl: string, expectedSha256: string) => boolean
 }
 
 declare global {
   interface Window {
     TerminoteNative?: TerminoteNativeApi
     __terminoteHandleBack?: () => boolean
+    __terminoteUpdateStatus?: (state: NativeUpdateState, detail?: string) => void
   }
 }
 
@@ -62,6 +66,36 @@ export function syncNativeThemeColors(bgHex: string, isLight: boolean): void {
     window.TerminoteNative?.setThemeColors?.(bgHex, isLight)
   } catch {
     // Ignore native bridge errors on older WebViews.
+  }
+}
+
+export function canInstallNativeApkUpdate(): boolean {
+  if (typeof window === 'undefined') return false
+  return typeof window.TerminoteNative?.installApkUpdate === 'function'
+}
+
+export function triggerNativeApkUpdate(apkUrl: string, expectedSha256 = ''): boolean {
+  if (typeof window === 'undefined') return false
+  const installer = window.TerminoteNative?.installApkUpdate
+  if (typeof installer === 'function') {
+    try {
+      return Boolean(installer(apkUrl, expectedSha256))
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
+export function subscribeNativeUpdateStatus(
+  listener: (state: NativeUpdateState, detail?: string) => void,
+): () => void {
+  if (typeof window === 'undefined') return () => {}
+  window.__terminoteUpdateStatus = listener
+  return () => {
+    if (window.__terminoteUpdateStatus === listener) {
+      delete window.__terminoteUpdateStatus
+    }
   }
 }
 

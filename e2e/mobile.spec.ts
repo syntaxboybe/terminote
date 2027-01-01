@@ -299,3 +299,55 @@ test('mobile markdown preview & slide presentation adapt dynamically across port
     await context.close()
   }
 })
+
+test('mobile APK: displays in-app update confirmation modal, supports [later] -> topbar [update], and triggers native installer', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await context.addInitScript(() => {
+    ;(window as unknown as { __updateCalls?: Array<[string, string]>; TerminoteNative?: { installApkUpdate: (u: string, s: string) => boolean } }).__updateCalls = []
+    ;(window as unknown as { TerminoteNative?: { installApkUpdate: (u: string, s: string) => boolean } }).TerminoteNative = {
+      installApkUpdate: (url: string, sha: string) => {
+        ;(window as unknown as { __updateCalls: Array<[string, string]> }).__updateCalls.push([url, sha])
+        return true
+      },
+    }
+  })
+
+  const page = await context.newPage()
+  const mockSha = 'c'.repeat(64)
+  await page.route('https://syntaxboybe.github.io/terminote/apk-release.json*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        version: '0.1.0-beta.9',
+        buildId: '20270102120000',
+        apkUrl: 'https://syntaxboybe.github.io/terminote/terminote-android.apk',
+        sizeBytes: 245000,
+        sha256: mockSha,
+      }),
+    }),
+  )
+
+  await page.goto(baseURL!)
+
+  const dialog = page.getByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.9?' })
+  await expect(dialog).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+
+  // Dismiss with [later] -> [update] button stays in mobile topbar
+  await dialog.getByRole('button', { name: '[later]' }).click()
+  await expect(dialog).toHaveCount(0)
+  const topBtn = page.getByRole('button', { name: 'Update available' })
+  await expect(topBtn).toBeVisible()
+
+  // Reopen & click [update now]
+  await topBtn.click()
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: '[update now]' }).click()
+  await expect(dialog.getByText(/Downloading update package/i)).toBeVisible()
+
+  const calls = await page.evaluate(() => (window as unknown as { __updateCalls: Array<[string, string]> }).__updateCalls)
+  expect(calls).toEqual([['https://syntaxboybe.github.io/terminote/terminote-android.apk', mockSha]])
+
+  await context.close()
+})

@@ -15,3 +15,4 @@ export function formatVersionChannel(version: string): string {
 }
 
 export const APP_VERSION = parseLatestChangelogVersion(changelogMarkdown)
+export const APP_BUILD_ID: string = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : 'dev'

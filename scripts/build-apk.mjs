@@ -39,13 +39,14 @@ function findApksigner(sdkRoot) {
 function main() {
   const { version } = syncVersionFromChangelog()
   const versionCode = deriveVersionCode(version)
+  const buildId = process.env.TERMINOTE_BUILD_ID || new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14)
   const sdkRoot = process.env.ANDROID_SDK_ROOT || process.env.ANDROID_HOME || '/opt/android-sdk'
 
   if (!existsSync(sdkRoot)) {
     throw new Error(`Android SDK not found at ${sdkRoot}. Set ANDROID_SDK_ROOT or ANDROID_HOME.`)
   }
 
-  console.log(`[apk] Building Terminote web bundle v${version} (versionCode=${versionCode}) for Android...`)
+  console.log(`[apk] Building Terminote web bundle v${version} (versionCode=${versionCode}, buildId=${buildId}) for Android...`)
   const viteBin = resolve(ROOT, 'node_modules/.bin/vite')
   execFileSync(viteBin, ['build'], {
     cwd: ROOT,
@@ -53,6 +54,7 @@ function main() {
     env: {
       ...process.env,
       TERMINOTE_ANDROID: '1',
+      TERMINOTE_BUILD_ID: buildId,
     },
   })
 
@@ -129,6 +131,7 @@ function main() {
     : {}
   const nextManifest = {
     version,
+    buildId,
     packageId: 'com.syntaxboybe.terminote',
     minAndroid: 'Android 7.0+ (API 24)',
     fileName: 'terminote-android.apk',

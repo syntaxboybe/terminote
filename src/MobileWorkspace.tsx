@@ -10,7 +10,10 @@ import type { TableStyle } from './markdownTables'
 import MobileBoardView from './MobileBoardView'
 import MobileEditorView from './MobileEditorView'
 import { extractNoteExcerpt } from './mobileMarkdownTools'
+import { formatApkSize } from './apkRelease'
+import type { AvailableMobileUpdate } from './mobileUpdate'
 import { getApkDownloadPageUrl, isAndroidApp, registerAndroidBackHandler } from './nativeBridge'
+import type { NativeUpdateState } from './nativeBridge'
 import type { MarkdownImageRef, StoredImage } from './noteImages'
 import { clampRadius, MAX_RADIUS, MIN_RADIUS, RADIUS_PRESETS } from './radius'
 import type { SyncMode } from './SyncModal'
@@ -49,9 +52,15 @@ type MobileWorkspaceProps<T extends string> = {
   changelogOpen: boolean
   appVersion: string
   updateReady: boolean
+  availableUpdate?: AvailableMobileUpdate | null
+  updatePromptOpen?: boolean
+  updateStatus?: { state: NativeUpdateState | 'checking' | 'up-to-date' | 'idle'; detail?: string }
   formatDate: (timestamp: number) => string
   formatStatusLabel: (status: NoteStatus) => string
   onApplyUpdate: () => void
+  onOpenUpdatePrompt?: () => void
+  onDismissUpdatePrompt?: () => void
+  onCheckForUpdates?: () => void
   onSetFolderFilter: (folder: string) => void
   onSetQuery: (query: string) => void
   onSetViewMode: (mode: 'list' | 'kanban') => void
@@ -119,9 +128,15 @@ export default function MobileWorkspace<T extends string>({
   changelogOpen,
   appVersion,
   updateReady,
+  availableUpdate = null,
+  updatePromptOpen = false,
+  updateStatus = { state: 'idle' },
   formatDate,
   formatStatusLabel,
   onApplyUpdate,
+  onOpenUpdatePrompt,
+  onDismissUpdatePrompt,
+  onCheckForUpdates,
   onSetFolderFilter,
   onSetQuery,
   onSetViewMode,
@@ -416,8 +431,13 @@ export default function MobileWorkspace<T extends string>({
           <span>terminote</span>
         </div>
         <div className="m-topbar-actions">
-          {updateReady && (
-            <button type="button" className="m-top-btn active" aria-label="Apply available update" onClick={onApplyUpdate}>
+          {(updateReady || availableUpdate) && (
+            <button
+              type="button"
+              className="m-top-btn active"
+              aria-label="Update available"
+              onClick={() => (onOpenUpdatePrompt ? onOpenUpdatePrompt() : onApplyUpdate())}
+            >
               [update]
             </button>
           )}
@@ -809,6 +829,32 @@ export default function MobileWorkspace<T extends string>({
                   <span>{changelogOpen ? '[back to notes]' : '[release notes]'}</span>
                   <small>{`v${appVersion}`}</small>
                 </button>
+                {onCheckForUpdates && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (availableUpdate && onOpenUpdatePrompt) {
+                        setSheet('none')
+                        onOpenUpdatePrompt()
+                      } else {
+                        onCheckForUpdates()
+                      }
+                    }}
+                  >
+                    <span>{availableUpdate ? '[update available]' : '[check for updates]'}</span>
+                    <small className={availableUpdate ? 'active' : undefined}>
+                      {availableUpdate
+                        ? `v${availableUpdate.version}`
+                        : updateStatus.state === 'checking'
+                          ? 'checking...'
+                          : updateStatus.state === 'up-to-date'
+                            ? 'up to date'
+                            : updateStatus.state === 'error'
+                              ? 'offline'
+                              : `v${appVersion}`}
+                    </small>
+                  </button>
+                )}
                 <a
                   className="m-sheet-link"
                   href={getApkDownloadPageUrl(import.meta.env.BASE_URL)}
@@ -1023,6 +1069,66 @@ export default function MobileWorkspace<T extends string>({
               </div>
             </section>
           )}
+        </div>
+      )}
+      {updatePromptOpen && availableUpdate && (
+        <div
+          className="modal-backdrop m-update-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && updateStatus.state !== 'downloading') {
+              onDismissUpdatePrompt?.()
+            }
+          }}
+        >
+          <section className="confirm-modal m-update-modal" role="dialog" aria-modal="true" aria-labelledby="m-update-title">
+            <div className="modal-copy">
+              <p className="modal-eyebrow m-update-eyebrow">update available</p>
+              <h2 id="m-update-title">{`Update Terminote to v${availableUpdate.version}?`}</h2>
+              <p>
+                {availableUpdate.kind === 'apk'
+                  ? `A newer Android build${availableUpdate.sizeBytes ? ` (${formatApkSize(availableUpdate.sizeBytes)})` : ''} is ready. Your local notes and folders stay safe on this device.`
+                  : 'A newer version of Terminote is ready. Tap update to reload with the latest changes—your local notes stay safe.'}
+              </p>
+              {updateStatus.state === 'downloading' && (
+                <p className="m-update-status" role="status">Downloading update package…</p>
+              )}
+              {updateStatus.state === 'installing' && (
+                <p className="m-update-status" role="status">Opening Android installer…</p>
+              )}
+              {updateStatus.state === 'permission' && (
+                <p className="m-update-status m-update-warn" role="status">
+                  {updateStatus.detail || 'Enable "Install unknown apps" for Terminote, then return and tap [update now].'}
+                </p>
+              )}
+              {updateStatus.state === 'error' && (
+                <p className="m-update-status m-update-error" role="status">
+                  {updateStatus.detail || 'Update failed.'}{' '}
+                  <a href={availableUpdate.downloadPageUrl} target="_blank" rel="noopener noreferrer">
+                    [open download page]
+                  </a>
+                </p>
+              )}
+            </div>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="modal-cancel"
+                disabled={updateStatus.state === 'downloading'}
+                onClick={() => onDismissUpdatePrompt?.()}
+              >
+                [later]
+              </button>
+              <button
+                type="button"
+                className="modal-confirm rename-submit"
+                disabled={updateStatus.state === 'downloading'}
+                onClick={onApplyUpdate}
+              >
+                {updateStatus.state === 'downloading' ? '[downloading…]' : '[update now]'}
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </div>
