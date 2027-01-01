@@ -2,11 +2,14 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import axe from 'axe-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import DownloadPage, { extractSha256FromRelease, formatApkSize } from './DownloadPage'
+import { extractSha256FromRelease, formatApkSize } from './apkRelease'
+import DownloadPage from './DownloadPage'
 import { GITHUB_APK_LATEST_URL, GITHUB_PAGES_DOWNLOAD_URL } from './nativeBridge'
 
 afterEach(() => {
   cleanup()
+  localStorage.clear()
+  document.documentElement.className = ''
   vi.restoreAllMocks()
 })
 
@@ -52,6 +55,23 @@ describe('DownloadPage (Android APK + QR code)', () => {
     await waitFor(() => expect(screen.getByText('[copied]')).toBeTruthy())
 
     // Passes axe accessibility audit
+    expect((await axe.run(document.body)).violations).toEqual([])
+  })
+
+  it('hydrates saved theme class from localStorage and switches palettes live via [palette]', async () => {
+    localStorage.setItem('terminote.theme.v1', 'nord')
+    render(<DownloadPage disableRemoteFetch pageUrl={GITHUB_PAGES_DOWNLOAD_URL} />)
+
+    expect(document.querySelector('.dl-page')?.classList.contains('theme-nord')).toBe(true)
+    expect(document.documentElement.classList.contains('theme-nord')).toBe(true)
+
+    // Switch to Dracula via [palette] menu
+    fireEvent.click(screen.getByRole('button', { name: 'Color palette' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /\[dracula\]/i }))
+
+    expect(document.querySelector('.dl-page')?.classList.contains('theme-dracula')).toBe(true)
+    expect(document.documentElement.classList.contains('theme-dracula')).toBe(true)
+    expect(localStorage.getItem('terminote.theme.v1')).toBe('dracula')
     expect((await axe.run(document.body)).violations).toEqual([])
   })
 

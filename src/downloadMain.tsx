@@ -16,6 +16,7 @@ function hydrateVisualPreferences() {
   try {
     const savedTheme = localStorage.getItem(THEME_KEY) || 'terminal'
     const themeId: ThemeId = savedTheme in THEME_LOGO_COLORS ? (savedTheme as ThemeId) : 'terminal'
+    document.documentElement.classList.add(`theme-${themeId}`)
     document.documentElement.dataset.theme = themeId
     syncThemeFavicon(themeId)
 
@@ -24,6 +25,7 @@ function hydrateVisualPreferences() {
 
     applyRadius(loadRadius(localStorage))
   } catch {
+    document.documentElement.classList.add('theme-terminal')
     document.documentElement.dataset.theme = 'terminal'
     syncThemeFavicon('terminal')
   }

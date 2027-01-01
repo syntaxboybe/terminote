@@ -1433,6 +1433,18 @@
     min-height: 40px;
     padding: 6px 8px;
   }
+
+  /* Hide desktop keyboard shortcut badges on mobile modals & menus */
+  .modal-actions kbd,
+  .action-menu kbd,
+  .editor-search-wrap kbd {
+    display: none;
+  }
+
+  .modal-actions button {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
 }
 
 @media (max-width: 640px) {
@@ -1492,7 +1504,10 @@
 }
 
 @media (hover: none), (pointer: coarse) {
-  .floating-tooltip {
+  .floating-tooltip,
+  .modal-actions kbd,
+  .action-menu kbd,
+  .editor-search-wrap kbd {
     display: none;
   }
 }

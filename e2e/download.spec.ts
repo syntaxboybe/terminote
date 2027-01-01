@@ -27,6 +27,14 @@ for (const vp of [
     await page.getByRole('tab', { name: '[download page]' }).click()
     await expect(page.locator('.dl-qr-url-box code')).toContainText('download.html')
 
+    // Dynamic palette switching updates page theme class and computed background color
+    const initialBg = await page.locator('.dl-page').evaluate((el) => getComputedStyle(el).backgroundColor)
+    await page.getByRole('button', { name: 'Color palette' }).click()
+    await page.getByRole('menuitemradio', { name: /\[nord\]/i }).click()
+    await expect(page.locator('.dl-page')).toHaveClass(/theme-nord/)
+    const nordBg = await page.locator('.dl-page').evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(nordBg).not.toBe(initialBg)
+
     // Zero horizontal overflow
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(1)

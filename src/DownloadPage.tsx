@@ -1,66 +1,46 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { DEFAULT_RELEASE_METADATA, extractSha256FromRelease, formatApkSize } from './apkRelease'
+import type { ApkReleaseMetadata, GitHubReleaseResponse } from './apkRelease'
 import BrandLogo from './BrandLogo'
-import { GITHUB_APK_LATEST_URL, GITHUB_PAGES_DOWNLOAD_URL, GITHUB_RELEASES_URL } from './nativeBridge'
+import { syncThemeFavicon, THEME_LOGO_COLORS } from './brandLogoTheme'
+import type { ThemeId } from './brandLogoTheme'
+import { GITHUB_PAGES_DOWNLOAD_URL } from './nativeBridge'
 import { buildQrPathData, encodeQrMatrix } from './qr'
-import { APP_VERSION } from './version'
 
-export type ApkReleaseMetadata = {
-  version: string
-  packageId: string
-  minAndroid: string
-  fileName: string
-  apkUrl: string
-  releaseUrl: string
-  sizeBytes: number
-  sha256: string
-  publishedAt: string
-}
-
-export const DEFAULT_RELEASE_METADATA: ApkReleaseMetadata = {
-  version: APP_VERSION,
-  packageId: 'com.syntaxboybe.terminote',
-  minAndroid: 'Android 7.0+ (API 24)',
-  fileName: 'terminote-android.apk',
-  apkUrl: GITHUB_APK_LATEST_URL,
-  releaseUrl: GITHUB_RELEASES_URL,
-  sizeBytes: 0,
-  sha256: '',
-  publishedAt: '',
-}
-
+const THEME_KEY = 'terminote.theme.v1'
 const GITHUB_LATEST_RELEASE_API = 'https://api.github.com/repos/syntaxboybe/terminote/releases/latest'
 
-type GitHubReleaseAsset = {
-  name?: string
-  browser_download_url?: string
-  size?: number
-  digest?: string
+const DOWNLOAD_THEMES: ReadonlyArray<{ value: ThemeId; label: string }> = [
+  { value: 'terminal', label: 'Terminal' },
+  { value: 'catppuccin-mocha', label: 'Catppuccin · Mocha' },
+  { value: 'catppuccin-latte', label: 'Catppuccin · Latte' },
+  { value: 'rose-pine', label: 'Rosé Pine · Dark' },
+  { value: 'rose-pine-dawn', label: 'Rosé Pine · Dawn' },
+  { value: 'nord', label: 'Nord' },
+  { value: 'dracula', label: 'Dracula' },
+]
+
+function parseThemeId(raw: string | null | undefined): ThemeId {
+  return raw && raw in THEME_LOGO_COLORS ? (raw as ThemeId) : 'terminal'
 }
 
-type GitHubReleaseResponse = {
-  tag_name?: string
-  html_url?: string
-  published_at?: string
-  body?: string
-  assets?: GitHubReleaseAsset[]
-}
-
-export function formatApkSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return 'Latest build'
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-}
-
-export function extractSha256FromRelease(asset?: GitHubReleaseAsset, body?: string): string {
-  if (asset?.digest) {
-    const match = asset.digest.match(/sha256:([a-f0-9]{64})/i)
-    if (match) return match[1].toLowerCase()
+function readStoredTheme(): ThemeId {
+  try {
+    return parseThemeId(localStorage.getItem(THEME_KEY))
+  } catch {
+    return 'terminal'
   }
-  if (body) {
-    const match = body.match(/\b([a-f0-9]{64})\b/i)
-    if (match) return match[1].toLowerCase()
+}
+
+function applyRootThemeClass(theme: ThemeId) {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  for (const item of DOWNLOAD_THEMES) {
+    root.classList.remove(`theme-${item.value}`)
   }
-  return ''
+  root.classList.add(`theme-${theme}`)
+  root.dataset.theme = theme
+  syncThemeFavicon(theme)
 }
 
 type DownloadPageProps = {
@@ -74,12 +54,62 @@ export default function DownloadPage({
   disableRemoteFetch = false,
   pageUrl,
 }: DownloadPageProps) {
+  const [theme, setTheme] = useState<ThemeId>(() => readStoredTheme())
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [release, setRelease] = useState<ApkReleaseMetadata>(() => ({
     ...DEFAULT_RELEASE_METADATA,
     ...initialMetadata,
   }))
   const [qrMode, setQrMode] = useState<'apk' | 'page'>('apk')
   const [copiedField, setCopiedField] = useState<'sha256' | 'url' | null>(null)
+  const paletteWrapRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    applyRootThemeClass(theme)
+    try {
+      localStorage.setItem(THEME_KEY, theme)
+    } catch {
+      // Ignore storage write errors.
+    }
+  }, [theme])
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === THEME_KEY) {
+        setTheme(parseThemeId(event.newValue))
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
+  useEffect(() => {
+    if (!paletteOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (paletteWrapRef.current && !paletteWrapRef.current.contains(event.target as Node)) {
+        setPaletteOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setPaletteOpen(false)
+        return
+      }
+      const num = Number(event.key)
+      if (num >= 1 && num <= DOWNLOAD_THEMES.length) {
+        event.preventDefault()
+        setTheme(DOWNLOAD_THEMES[num - 1].value)
+        setPaletteOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [paletteOpen])
 
   const resolvedPageUrl = useMemo(() => {
     if (pageUrl) return pageUrl
@@ -97,7 +127,6 @@ export default function DownloadPage({
     let cancelled = false
 
     async function hydrateReleaseMetadata() {
-      // 1. Load baked release manifest from public/apk-release.json
       try {
         const base = import.meta.env.BASE_URL || './'
         const manifestUrl = `${base.endsWith('/') ? base : `${base}/`}apk-release.json`
@@ -112,7 +141,6 @@ export default function DownloadPage({
         // Offline or manifest absent — keep defaults.
       }
 
-      // 2. Hydrate live latest release metadata from GitHub Releases API
       try {
         const ghRes = await fetch(GITHUB_LATEST_RELEASE_API, {
           headers: { Accept: 'application/vnd.github+json' },
@@ -180,13 +208,45 @@ export default function DownloadPage({
   const webAppHref = import.meta.env.BASE_URL || './'
 
   return (
-    <div className="dl-page">
+    <div className={`dl-page theme-${theme}`}>
       <header className="dl-header">
         <a className="dl-brand" href={webAppHref} aria-label="Open Terminote web app">
           <BrandLogo />
           <span>terminote</span>
         </a>
         <nav className="dl-nav" aria-label="Download page links">
+          <div className="dl-palette-wrap" ref={paletteWrapRef}>
+            <button
+              type="button"
+              className={`dl-nav-btn ${paletteOpen ? 'active' : ''}`}
+              aria-label="Color palette"
+              aria-haspopup="menu"
+              aria-expanded={paletteOpen}
+              onClick={() => setPaletteOpen((open) => !open)}
+            >
+              [palette]
+            </button>
+            {paletteOpen && (
+              <div className="dl-palette-menu" role="menu" aria-label="Color palette">
+                {DOWNLOAD_THEMES.map((item, idx) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={theme === item.value}
+                    className={theme === item.value ? 'active' : undefined}
+                    onClick={() => {
+                      setTheme(item.value)
+                      setPaletteOpen(false)
+                    }}
+                  >
+                    <span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span>
+                    <kbd>{idx + 1}</kbd>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <a className="dl-nav-link" href={webAppHref}>[open web app]</a>
           <a
             className="dl-nav-link"

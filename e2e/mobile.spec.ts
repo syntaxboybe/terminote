@@ -84,6 +84,20 @@ for (const viewport of [
     await page.getByRole('button', { name: 'Back to Work' }).click()
     await expect(nav).toBeVisible()
 
+    // Open delete confirmation modal via editor [more] -> [move to trash] and verify keyboard <kbd> hints are hidden on mobile
+    await page.getByText('Second note').click()
+    await page.getByRole('button', { name: 'More note actions' }).click()
+    await page.getByRole('button', { name: '[move to trash]' }).click()
+    const confirmDialog = page.getByRole('dialog', { name: 'Move note to Trash?' })
+    await expect(confirmDialog).toBeVisible()
+    for (const kbd of await confirmDialog.locator('.modal-actions kbd').all()) {
+      await expect(kbd).toBeHidden()
+    }
+    await confirmDialog.getByRole('button', { name: /cancel/i }).click()
+    await expect(confirmDialog).toHaveCount(0)
+    await page.getByRole('button', { name: 'Back to Work' }).click()
+    await expect(nav).toBeVisible()
+
     // Board view with 4 status tabs
     await page.getByRole('button', { name: 'Board view' }).click()
     await expect(page.getByRole('tablist', { name: 'Board status columns' })).toBeVisible()

@@ -35,12 +35,15 @@
   flex-wrap: wrap;
 }
 
-.dl-nav-link {
+.dl-nav-link,
+.dl-nav-btn {
   display: inline-flex;
   align-items: center;
   min-height: 36px;
   padding: 6px 8px;
+  border: 0;
   border-radius: var(--radius);
+  background: transparent;
   color: var(--muted);
   font-size: 11px;
   text-decoration: none;
@@ -48,9 +51,68 @@
 }
 
 .dl-nav-link:hover,
-.dl-nav-link:focus-visible {
+.dl-nav-link:focus-visible,
+.dl-nav-btn:hover,
+.dl-nav-btn:focus-visible,
+.dl-nav-btn.active {
   color: var(--green);
   background: var(--panel-2);
+}
+
+.dl-palette-wrap {
+  position: relative;
+}
+
+.dl-palette-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  min-width: 195px;
+  max-width: calc(100vw - 24px);
+  padding: 4px;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: none;
+}
+
+.dl-palette-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dl-palette-menu button:hover,
+.dl-palette-menu button:focus-visible,
+.dl-palette-menu button.active {
+  color: var(--green);
+  background: var(--panel-2);
+}
+
+.dl-palette-menu button.active {
+  font-weight: 700;
+}
+
+.dl-palette-menu kbd {
+  padding: 1px 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  font-size: 9px;
+  line-height: 1.1;
+  opacity: 0.7;
 }
 
 .dl-main {
@@ -378,6 +440,10 @@
 }
 
 @media (max-width: 780px) {
+  .dl-palette-menu kbd {
+    display: none;
+  }
+
   .dl-grid {
     grid-template-columns: minmax(0, 1fr);
   }
