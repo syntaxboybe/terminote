@@ -1,3 +1,5 @@
+import { syncNativeThemeColors } from './nativeBridge'
+
 export type ThemeLogoPalette = {
   bg: string
   accent: string
@@ -48,4 +50,7 @@ export function syncThemeFavicon(theme: ThemeId): void {
 
   const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (themeColorMeta) themeColorMeta.content = palette.bg
+
+  const isLight = theme === 'catppuccin-latte' || theme === 'rose-pine-dawn'
+  syncNativeThemeColors(palette.bg, isLight)
 }

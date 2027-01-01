@@ -7,7 +7,8 @@ import { createServiceWorker } from './src/pwa.js'
 import { syncVersionFromChangelog } from './scripts/sync-version.mjs'
 
 // https://vite.dev/config/
-const base = process.env.GITHUB_ACTIONS ? '/terminote/' : '/'
+const isAndroidBuild = process.env.TERMINOTE_ANDROID === '1'
+const base = isAndroidBuild ? './' : process.env.GITHUB_ACTIONS ? '/terminote/' : '/'
 const appVersion = syncVersionFromChangelog().version
 
 function changelogVersionPlugin(): Plugin {
@@ -31,14 +32,14 @@ function pwaPlugin(): Plugin {
     name: 'terminote-pwa',
     apply: 'build',
     generateBundle(_options, bundle) {
-      const publicAssets = ['manifest.webmanifest', 'terminote-logo.png', 'terminote-icon-192.png', 'terminote-icon-512.png', 'favicon.svg', 'icons.svg']
-      const assets = [...new Set(['index.html', ...Object.keys(bundle).filter((file) => file.startsWith('assets/')), ...publicAssets])].sort()
+      const publicAssets = ['manifest.webmanifest', 'terminote-logo.png', 'terminote-icon-192.png', 'terminote-icon-512.png', 'favicon.svg', 'icons.svg', 'apk-release.json']
+      const assets = [...new Set(['index.html', 'download.html', ...Object.keys(bundle).filter((file) => file.startsWith('assets/')), ...publicAssets])].sort()
       const hash = createHash('sha256')
       for (const file of assets) {
         const output = bundle[file]
         hash.update(file)
         if (output) hash.update(output.type === 'chunk' ? output.code : output.source)
-        else hash.update(readFileSync(resolve(file === 'index.html' ? '.' : 'public', file)))
+        else hash.update(readFileSync(resolve(file === 'index.html' || file === 'download.html' ? '.' : 'public', file)))
       }
       const worker = createServiceWorker(base, assets, hash.digest('hex').slice(0, 12))
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: worker })
@@ -50,4 +51,12 @@ export default defineConfig({
   plugins: [react(), changelogVersionPlugin(), pwaPlugin()],
   base,
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
+  build: {
+    rollupOptions: {
+      input: {
+        main: resolve('index.html'),
+        download: resolve('download.html'),
+      },
+    },
+  },
 })

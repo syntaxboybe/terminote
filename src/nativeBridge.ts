@@ -1,0 +1,85 @@
+export type TerminoteNativeApi = {
+  saveFile?: (filename: string, mimeType: string, base64Data: string) => boolean
+  setThemeColors?: (bgHex: string, isLight: boolean) => void
+}
+
+declare global {
+  interface Window {
+    TerminoteNative?: TerminoteNativeApi
+    __terminoteHandleBack?: () => boolean
+  }
+}
+
+export const GITHUB_PAGES_DOWNLOAD_URL = 'https://syntaxboybe.github.io/terminote/download.html'
+export const GITHUB_APK_LATEST_URL = 'https://github.com/syntaxboybe/terminote/releases/latest/download/terminote-android.apk'
+export const GITHUB_RELEASES_URL = 'https://github.com/syntaxboybe/terminote/releases'
+
+const backHandlers: Array<() => boolean> = []
+
+export function isAndroidApp(): boolean {
+  if (typeof window === 'undefined') return false
+  return Boolean(window.TerminoteNative) || window.location.hostname === 'appassets.androidplatform.net'
+}
+
+export function getApkDownloadPageUrl(baseUrl = './'): string {
+  if (isAndroidApp()) return GITHUB_PAGES_DOWNLOAD_URL
+  const normalized = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`
+  return `${normalized}download.html`
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, Math.min(bytes.length, i + chunkSize))
+    binary += String.fromCharCode(...chunk)
+  }
+  return btoa(binary)
+}
+
+export function saveDownloadedFile(filename: string, content: string | Uint8Array, mimeType: string): void {
+  const nativeSave = typeof window !== 'undefined' ? window.TerminoteNative?.saveFile : undefined
+  if (typeof nativeSave === 'function') {
+    const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content
+    nativeSave(filename, mimeType, bytesToBase64(bytes))
+    return
+  }
+
+  const blobPart: BlobPart = typeof content === 'string'
+    ? content
+    : Uint8Array.from(content)
+  const url = URL.createObjectURL(new Blob([blobPart], { type: mimeType }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+export function syncNativeThemeColors(bgHex: string, isLight: boolean): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.TerminoteNative?.setThemeColors?.(bgHex, isLight)
+  } catch {
+    // Ignore native bridge errors on older WebViews.
+  }
+}
+
+export function registerAndroidBackHandler(handler: () => boolean): () => void {
+  backHandlers.push(handler)
+  if (typeof window !== 'undefined') {
+    window.__terminoteHandleBack = () => {
+      for (let i = backHandlers.length - 1; i >= 0; i--) {
+        if (backHandlers[i]()) return true
+      }
+      return false
+    }
+  }
+  return () => {
+    const idx = backHandlers.lastIndexOf(handler)
+    if (idx >= 0) backHandlers.splice(idx, 1)
+    if (typeof window !== 'undefined' && backHandlers.length === 0) {
+      delete window.__terminoteHandleBack
+    }
+  }
+}

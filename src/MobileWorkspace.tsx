@@ -10,6 +10,7 @@ import type { TableStyle } from './markdownTables'
 import MobileBoardView from './MobileBoardView'
 import MobileEditorView from './MobileEditorView'
 import { extractNoteExcerpt } from './mobileMarkdownTools'
+import { getApkDownloadPageUrl, isAndroidApp, registerAndroidBackHandler } from './nativeBridge'
 import type { MarkdownImageRef, StoredImage } from './noteImages'
 import { clampRadius, MAX_RADIUS, MIN_RADIUS, RADIUS_PRESETS } from './radius'
 import type { SyncMode } from './SyncModal'
@@ -219,6 +220,33 @@ export default function MobileWorkspace<T extends string>({
     ? fontPref.name
     : (FONT_PRESETS.find((item) => item.id === fontPref.id)?.label ?? 'JetBrainsMono Nerd Font')
   const syncBadgeLabel = syncMode === 'bridge' ? 'live' : syncMode === 'folder' ? 'folder' : 'local'
+
+  useEffect(() => {
+    return registerAndroidBackHandler(() => {
+      if (sheet !== 'none') {
+        setSheet('none')
+        return true
+      }
+      if (screen.kind === 'editor') {
+        setScreen({ kind: 'tab', tab: screen.returnTab })
+        return true
+      }
+      if (changelogOpen) {
+        onSetChangelogOpen(false)
+        return true
+      }
+      if (tagFilter) {
+        setTagFilter(null)
+        return true
+      }
+      if (screen.tab !== 'notes') {
+        setScreen({ kind: 'tab', tab: 'notes' })
+        if (folderFilter === 'Trash') onSetFolderFilter('All notes')
+        return true
+      }
+      return false
+    })
+  }, [sheet, screen, changelogOpen, onSetChangelogOpen, tagFilter, folderFilter, onSetFolderFilter])
 
   function switchTab(nextTab: MobileTab) {
     onSetChangelogOpen(false)
@@ -778,6 +806,15 @@ export default function MobileWorkspace<T extends string>({
                   <span>{changelogOpen ? '[back to notes]' : '[release notes]'}</span>
                   <small>{`v${appVersion}`}</small>
                 </button>
+                <a
+                  className="m-sheet-link"
+                  href={getApkDownloadPageUrl(import.meta.env.BASE_URL)}
+                  target={isAndroidApp() ? '_blank' : undefined}
+                  rel={isAndroidApp() ? 'noopener noreferrer' : undefined}
+                >
+                  <span>[android apk]</span>
+                  <small>{isAndroidApp() ? 'updates & qr' : 'download & qr'}</small>
+                </a>
                 <a className="m-sheet-link" href="https://github.com/syntaxboybe/terminote" target="_blank" rel="noopener noreferrer">
                   <span>[github]</span>
                   <small>contribute</small>

@@ -58,6 +58,7 @@ import {
 } from './paneTree'
 import type { PaneDirection, PaneKind, PaneLeaf, PaneNode, SplitDirection } from './paneTree'
 import { APP_VERSION } from './version'
+import { getApkDownloadPageUrl, isAndroidApp, registerAndroidBackHandler, saveDownloadedFile } from './nativeBridge'
 import { createPwaUpdateMonitor } from './pwaUpdate'
 import type { PwaUpdateMonitor } from './pwaUpdate'
 import { FONT_PRESETS, loadFontPreference, resolveFontStack, sanitizeCustomFontName, saveFontPreference } from './fonts'
@@ -264,7 +265,20 @@ function App() {
   }, [isSafeToAutoUpdate])
 
   useEffect(() => {
-    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+    return registerAndroidBackHandler(() => {
+      if (presentingState) { setPresentingState(null); return true }
+      if (confirmation) { setConfirmation(null); return true }
+      if (renameTarget) { setRenameTarget(null); return true }
+      if (newFolderOpen) { setNewFolderOpen(false); return true }
+      if (syncModalOpen) { setSyncModalOpen(false); return true }
+      if (keybindHelp) { setKeybindHelp(false); return true }
+      if (changelogOpen) { setChangelogOpen(false); return true }
+      return false
+    })
+  }, [presentingState, confirmation, renameTarget, newFolderOpen, syncModalOpen, keybindHelp, changelogOpen])
+
+  useEffect(() => {
+    if (!import.meta.env.PROD || !('serviceWorker' in navigator) || isAndroidApp()) return
     const monitor = createPwaUpdateMonitor({
       baseUrl: import.meta.env.BASE_URL,
       isSafeToAutoApply: () => isSafeToAutoUpdateRef.current,
@@ -2067,12 +2081,7 @@ function App() {
 
   function downloadBackup(backup: Backup) {
     const content = JSON.stringify(backup, null, 2)
-    const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `terminote-backup-${new Date().toISOString().slice(0, 10)}.json`
-    link.click()
-    URL.revokeObjectURL(url)
+    saveDownloadedFile(`terminote-backup-${new Date().toISOString().slice(0, 10)}.json`, content, 'application/json')
   }
 
   function referencedImagesRecord(targetNotes: Note[]): Record<string, StoredImage> {
@@ -2096,12 +2105,7 @@ function App() {
   }
 
   function downloadTextFile(filename: string, content: string, type: string) {
-    const url = URL.createObjectURL(new Blob([content], { type }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    link.click()
-    URL.revokeObjectURL(url)
+    saveDownloadedFile(filename, content, type)
   }
 
   function exportMarkdownNote(note: Note) {
@@ -2127,12 +2131,7 @@ function App() {
       }
     }
     const data = zipSync(files)
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/zip' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `terminote-markdown-${new Date().toISOString().slice(0, 10)}.zip`
-    link.click()
-    URL.revokeObjectURL(url)
+    saveDownloadedFile(`terminote-markdown-${new Date().toISOString().slice(0, 10)}.zip`, data, 'application/zip')
   }
 
   async function importMarkdownFiles(event: ChangeEvent<HTMLInputElement>) {
@@ -2416,7 +2415,7 @@ function App() {
           {visibleFolders.map((folder) => { const parts = folder.split('/'); const depth = parts.length - 1; const hasChildren = folders.some((child) => child.startsWith(`${folder}/`)); const isExpanded = expandedFolders.includes(folder) || Boolean(query.trim() && visibleFolders.some((child) => child.startsWith(`${folder}/`))); return <div key={folder} className={`folder-row ${folderDropTarget?.name === folder ? `drop-${folderDropTarget.position}` : ''}`} style={{ '--folder-depth': depth } as CSSProperties}>{visibleFolders.some((child) => child.startsWith(`${folder}/`)) && <svg className="folder-tree-parent-stem" viewBox="0 0 18 36" aria-hidden="true"><path d="M 7 24 V 36" /></svg>}<button data-folder-name={folder} aria-expanded={hasChildren ? isExpanded : undefined} draggable onPointerDown={(event) => { if (event.pointerType !== 'mouse' && draggedNoteId) event.preventDefault() }} onDragStart={() => setDraggedFolder(folder)} onDragOver={(event) => { if (draggedPaneId) return; event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setFolderDropTarget({ name: folder, position }) }} onDragLeave={() => setFolderDropTarget(null)} onDrop={() => { if (draggedNoteId) moveNoteToFolder(draggedNoteId, folder); else reorderFolder(folder, folderDropTarget?.position) }} onDragEnd={() => { setDraggedFolder(null); setDraggedNoteId(null); setFolderDropTarget(null) }} className={`nav-item folder-depth-${folder.split('/').length - 1} ${folderFilter === folder ? 'selected' : ''}`} onClick={() => { setVimMode('normal'); setFolderFilter(folder); setMobileNav(false); if (hasChildren) toggleFolderExpanded(folder) }}><span className="folder-tree-gutter" aria-hidden="true">{Array.from({ length: depth }, (_, level) => { const last = level === depth - 1; const branch = last ? folder : parts.slice(0, level + 2).join('/'); const continues = hasFollowingFolderSibling(visibleFolders, branch); if (!last && !continues) return <span className="folder-tree-column empty" key={level} />; const path = last ? (continues ? 'M 7 0 V 36 M 7 18 H 18' : 'M 7 0 V 18 H 18') : 'M 7 0 V 36'; return <svg className="folder-tree-segment" key={level} viewBox="0 0 18 36"><path d={path} /></svg> })}</span><span className="folder-icon" aria-hidden="true"></span> <span className="folder-label">{highlightMatches(folder.split('/').pop() || folder, query)}</span><span className="tree-chevron" onClick={(event) => { event.stopPropagation(); if (hasChildren) toggleFolderExpanded(folder) }}>{hasChildren ? (isExpanded ? '⌄' : '›') : ''}</span><b>{notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length || ''}</b></button><div className="folder-actions"><button className="kebab-button" data-tooltip="Folder actions (m)" aria-label={`Open actions for ${folder}`} aria-expanded={folderMenuOpen === folder} onClick={(event) => { event.stopPropagation(); setFolderFilter(folder); setFolderMenuOpen((open) => open === folder ? null : folder) }}>{renderMnemonicLabel('menu')}</button>{folderMenuOpen === folder && <div className="action-menu folder-menu" role="menu" aria-label={`Folder actions for ${folder}`}><button role="menuitem" aria-label="Create sub-folder" onClick={() => { addFolder(folder); setFolderMenuOpen(null) }}><span>[create sub-folder]</span><kbd>s</kbd></button><button role="menuitem" aria-label="Create note here" onClick={() => { createNote(folder); setFolderMenuOpen(null) }}><span>[create note here]</span><kbd>n</kbd></button><button role="menuitem" aria-label={hiddenFolders.includes(folder) ? 'Show in sidebar' : 'Hide from sidebar'} onClick={() => { toggleFolderHidden(folder); setFolderMenuOpen(null) }}><span>{hiddenFolders.includes(folder) ? '[show in sidebar]' : '[hide from sidebar]'}</span><kbd>v</kbd></button><button role="menuitem" aria-label="Rename folder" onClick={() => { renameFolder(folder); setFolderMenuOpen(null) }}><span>[rename folder]</span><kbd>r</kbd></button><button role="menuitem" aria-label="Present folder" disabled={!notes.some((note) => note.deletedAt === undefined && (showHidden || !note.hidden) && note.folder === folder)} onClick={() => { presentFolder(folder); setFolderMenuOpen(null) }}><span>[present folder]</span><kbd>p</kbd></button><button role="menuitem" className="danger" aria-label="Delete folder" onClick={() => { deleteFolder(folder); setFolderMenuOpen(null) }}><span>[delete folder]</span><kbd>d</kbd></button></div>}</div></div>})}
           {!visibleFolders.length && (query.trim() ? <p className="empty-folders">No matching folders.</p> : <div className="empty-folders-cta"><p>No folders yet.</p><button type="button" className="primary-button" data-tooltip="Create folder (Shift+D / a)" aria-label="Add new folder" onClick={() => addFolder()}>[add new folder]</button></div>)}
         </div>
-        <div className="sidebar-foot"><div className="mobile-sidebar-tools"><button type="button" className="mini-button" aria-label="Open sync and agent bridge" onClick={() => { setMobileNav(false); setSyncModalOpen(true) }}>[sync]</button><button type="button" className="mini-button" aria-label="Reset workspace layout" onClick={() => { handleResetLayout(); setMobileNav(false) }}>[reset layout]</button><button type="button" className="mini-button" aria-label="Open keyboard shortcuts" onClick={() => { setMobileNav(false); setKeybindHelp(true) }}>[shortcuts]</button></div><button className="changelog-link" data-tooltip={changelogOpen ? 'Back to notes (Shift+R / Esc)' : 'Release notes (Shift+R)'} aria-label={changelogOpen ? 'Back to notes' : 'Open changelog'} onClick={() => { setChangelogOpen((open) => !open); setMobileNav(false) }}><span>{changelogOpen ? renderMnemonicLabel('return') : renderMnemonicLabel('releases')}</span><span>v{APP_VERSION}</span></button><a className="repo-link" href="https://github.com/syntaxboybe/terminote" target="_blank" rel="noopener noreferrer" data-tooltip="Open source on GitHub" aria-label="GitHub repository (open source)"><span>[github]</span><span>contribute</span></a><span className="copyright">© {new Date().getFullYear()} syntaxboybe</span></div>
+        <div className="sidebar-foot"><div className="mobile-sidebar-tools"><button type="button" className="mini-button" aria-label="Open sync and agent bridge" onClick={() => { setMobileNav(false); setSyncModalOpen(true) }}>[sync]</button><button type="button" className="mini-button" aria-label="Reset workspace layout" onClick={() => { handleResetLayout(); setMobileNav(false) }}>[reset layout]</button><button type="button" className="mini-button" aria-label="Open keyboard shortcuts" onClick={() => { setMobileNav(false); setKeybindHelp(true) }}>[shortcuts]</button></div><button className="changelog-link" data-tooltip={changelogOpen ? 'Back to notes (Shift+R / Esc)' : 'Release notes (Shift+R)'} aria-label={changelogOpen ? 'Back to notes' : 'Open changelog'} onClick={() => { setChangelogOpen((open) => !open); setMobileNav(false) }}><span>{changelogOpen ? renderMnemonicLabel('return') : renderMnemonicLabel('releases')}</span><span>v{APP_VERSION}</span></button><a className="repo-link" href={getApkDownloadPageUrl(import.meta.env.BASE_URL)} data-tooltip="Download Android APK & QR code" aria-label="Download Android APK"><span>[android apk]</span><span>download</span></a><a className="repo-link" href="https://github.com/syntaxboybe/terminote" target="_blank" rel="noopener noreferrer" data-tooltip="Open source on GitHub" aria-label="GitHub repository (open source)"><span>[github]</span><span>contribute</span></a><span className="copyright">© {new Date().getFullYear()} syntaxboybe</span></div>
       </aside>,
       mobileNav ? 'open' : '',
     )

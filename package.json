@@ -24,6 +24,7 @@
     "mcp:sync": "node packages/terminote-mcp/scripts/sync-mcp.mjs",
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check",
+    "apk:build": "node scripts/build-apk.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

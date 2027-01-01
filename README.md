@@ -19,6 +19,9 @@
     <a href="CONTRIBUTING.md">
       <img src="https://img.shields.io/badge/PRs-welcome-9be28f.svg" alt="PRs Welcome" />
     </a>
+    <a href="https://syntaxboybe.github.io/terminote/download.html">
+      <img src="https://img.shields.io/badge/Android-APK%20%2B%20QR-9be28f.svg" alt="Download Android APK" />
+    </a>
     <a href="LICENSE">
       <img src="https://img.shields.io/badge/license-MIT-5b9b5d.svg" alt="MIT License" />
     </a>
@@ -26,6 +29,8 @@
 
   <p>
     <a href="https://syntaxboybe.github.io/terminote/"><strong>Launch Live App</strong></a>
+    &nbsp;·&nbsp;
+    <a href="https://syntaxboybe.github.io/terminote/download.html"><strong>Android APK &amp; QR</strong></a>
     &nbsp;·&nbsp;
     <a href="#features">Features</a>
     &nbsp;·&nbsp;
@@ -41,7 +46,7 @@
 
 ---
 
-**Current beta:** `0.1.0-beta.8` · [Live App](https://syntaxboybe.github.io/terminote/) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+**Current beta:** `0.1.0-beta.8` · [Live App](https://syntaxboybe.github.io/terminote/) · [Android APK & QR](https://syntaxboybe.github.io/terminote/download.html) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 Terminote runs completely in your browser with zero accounts, zero servers, and zero tracking. Notes live in `localStorage`, attached images live in `IndexedDB`, and the app shell installs as an offline-ready PWA.
 

@@ -10,9 +10,19 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+release
 playwright-report
 test-results
 *.local
+
+# Android build outputs & bundled web assets
+android/.gradle
+android/build
+android/app/build
+android/app/src/main/assets/www
+android/local.properties
+*.jks
+*.keystore
 
 # Editor directories and files
 .vscode/*
