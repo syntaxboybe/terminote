@@ -90,10 +90,13 @@ export default function SlideDeck({
     const previousFocus = document.activeElement as HTMLElement | null
     const topbar = document.querySelector<HTMLElement>('.topbar')
     const workspace = document.querySelector<HTMLElement>('.workspace')
+    const mobileShell = document.querySelector<HTMLElement>('.mobile-shell')
     const oldTopbarInert = topbar?.inert ?? false
     const oldWorkspaceInert = workspace?.inert ?? false
+    const oldMobileShellInert = mobileShell?.inert ?? false
     if (topbar) topbar.inert = true
     if (workspace) workspace.inert = true
+    if (mobileShell) mobileShell.inert = true
     deckRef.current?.focus()
 
     const handleFullscreenChange = () => {
@@ -105,6 +108,7 @@ export default function SlideDeck({
       document.removeEventListener('fullscreenchange', handleFullscreenChange)
       if (topbar) topbar.inert = oldTopbarInert
       if (workspace) workspace.inert = oldWorkspaceInert
+      if (mobileShell) mobileShell.inert = oldMobileShellInert
       if (previousFocus?.isConnected) previousFocus.focus()
     }
   }, [])
@@ -286,8 +290,27 @@ export default function SlideDeck({
     return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [exitDeck, goToSlide, gridOpen, safeIndex, slides.length, toggleFullscreen])
 
+  function isInsideHorizontallyScrollable(target: EventTarget | null): boolean {
+    let el = target instanceof HTMLElement ? target : null
+    const boundary = deckRef.current
+    while (el && el !== boundary) {
+      if (
+        (el.matches('.md-code-block, .md-table-wrap, .md-code-wrap') || getComputedStyle(el).overflowX === 'auto' || getComputedStyle(el).overflowX === 'scroll')
+        && el.scrollWidth > el.clientWidth + 2
+      ) {
+        return true
+      }
+      el = el.parentElement
+    }
+    return false
+  }
+
   function handlePointerDown(event: ReactPointerEvent<HTMLElement>) {
     if (event.pointerType === 'mouse' || gridOpen) return
+    if (isInsideHorizontallyScrollable(event.target)) {
+      swipeStartRef.current = null
+      return
+    }
     swipeStartRef.current = { x: event.clientX, y: event.clientY }
   }
 

@@ -125,8 +125,21 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     expect(screen.getByText('Mobile roadmap')).toBeTruthy()
     expect(screen.queryByText('Daily log')).toBeNull()
 
-    // Switch to Folders tab and tap Personal -> filters Notes to Personal
+    // Switch to Folders tab, verify tree connectors & collapse/expand, pass axe audit, and tap Personal
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Mobile navigation' })).getByRole('button', { name: '[folders]' }))
+    expect(document.querySelectorAll('.m-folder-tree-parent-stem').length).toBeGreaterThanOrEqual(1)
+    expect(document.querySelectorAll('.m-folder-tree-segment').length).toBeGreaterThanOrEqual(1)
+    expect(document.querySelectorAll('.m-folder-main .folder-icon').length).toBe(3)
+    expect((await axe.run(document.body)).violations).toEqual([])
+
+    // Collapse Projects -> hides child and removes parent stem, Expand restores them
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Projects' }))
+    expect(document.querySelector('[data-folder-name="Projects/Terminote"]')).toBeNull()
+    expect(document.querySelectorAll('.m-folder-tree-parent-stem').length).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Projects' }))
+    expect(document.querySelector('[data-folder-name="Projects/Terminote"]')).toBeTruthy()
+    expect(document.querySelectorAll('.m-folder-tree-parent-stem').length).toBe(1)
+
     fireEvent.click(document.querySelector<HTMLElement>('[data-folder-name="Personal"]')!)
     expect(screen.getByText('Daily log')).toBeTruthy()
     expect(screen.queryByText('Mobile roadmap')).toBeNull()

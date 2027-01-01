@@ -596,33 +596,19 @@ export default function MobileWorkspace<T extends string>({
                 const parts = folder.split('/')
                 const depth = parts.length - 1
                 const hasChildren = folders.some((child) => child.startsWith(`${folder}/`))
+                const hasVisibleChildren = visibleFolders.some((child) => child.startsWith(`${folder}/`))
                 const isExpanded = expandedFolders.includes(folder)
                 const count = notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length
                 return (
                   <div
                     key={folder}
-                    className={`m-folder-row ${folderFilter === folder ? 'selected' : ''}`}
+                    className={`m-folder-row ${folderFilter === folder ? 'selected' : ''} ${hasChildren ? 'has-children' : ''}`}
                     style={{ '--folder-depth': depth } as CSSProperties}
                   >
-                    {hasChildren ? (
-                      <button
-                        type="button"
-                        className="m-folder-fold"
-                        aria-label={isExpanded ? `Collapse ${folder}` : `Expand ${folder}`}
-                        aria-expanded={isExpanded}
-                        onClick={() => onToggleFolderExpanded(folder)}
-                      >
-                        {isExpanded ? '[−]' : '[+]'}
-                      </button>
-                    ) : (
-                      <span className="m-folder-indent" aria-hidden="true">
-                        {Array.from({ length: depth }, (_, level) => {
-                          const last = level === depth - 1
-                          const branch = last ? folder : parts.slice(0, level + 2).join('/')
-                          const continues = hasFollowingFolderSibling(visibleFolders, branch)
-                          return <span key={level} className={`m-tree-pipe ${last ? 'branch' : continues ? 'line' : 'empty'}`} />
-                        })}
-                      </span>
+                    {hasVisibleChildren && (
+                      <svg className="m-folder-tree-parent-stem" viewBox="0 0 18 44" aria-hidden="true">
+                        <path d="M 7 29 V 44" />
+                      </svg>
                     )}
                     <button
                       type="button"
@@ -630,9 +616,37 @@ export default function MobileWorkspace<T extends string>({
                       data-folder-name={folder}
                       onClick={() => openFolderInNotes(folder)}
                     >
+                      <span className="m-folder-tree-gutter" aria-hidden="true">
+                        {Array.from({ length: depth }, (_, level) => {
+                          const last = level === depth - 1
+                          const branch = last ? folder : parts.slice(0, level + 2).join('/')
+                          const continues = hasFollowingFolderSibling(visibleFolders, branch)
+                          if (!last && !continues) return <span key={level} className="m-folder-tree-column empty" />
+                          const path = last
+                            ? (continues ? 'M 7 0 V 44 M 7 22 H 18' : 'M 7 0 V 22 H 18')
+                            : 'M 7 0 V 44'
+                          return (
+                            <svg key={level} className="m-folder-tree-segment" viewBox="0 0 18 44">
+                              <path d={path} />
+                            </svg>
+                          )
+                        })}
+                      </span>
+                      <span className="folder-icon" aria-hidden="true" />
                       <span className="m-folder-name">{parts[parts.length - 1]}</span>
-                      <b>{count}</b>
                     </button>
+                    {hasChildren && (
+                      <button
+                        type="button"
+                        className="m-folder-fold"
+                        aria-label={isExpanded ? `Collapse ${folder}` : `Expand ${folder}`}
+                        aria-expanded={isExpanded}
+                        onClick={() => onToggleFolderExpanded(folder)}
+                      >
+                        {isExpanded ? '⌄' : '›'}
+                      </button>
+                    )}
+                    <span className="m-folder-count">{count}</span>
                     <button
                       type="button"
                       className="m-folder-more"

@@ -27,7 +27,13 @@ const seedNotes = [
 async function seedMobile(context: import('@playwright/test').BrowserContext) {
   await context.addInitScript((notes) => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify(notes))
-    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Work']))
+    localStorage.setItem('terminote.folders.v1', JSON.stringify([
+      'Work',
+      'Work/TRADING-ERP',
+      'Work/TRADING-ERP/REVISIONS',
+      'Work/CORE-HRM',
+      'Work/CORE-HRM/lgu-manticao',
+    ]))
   }, seedNotes)
 }
 
@@ -83,9 +89,33 @@ for (const viewport of [
     await expect(page.getByRole('tablist', { name: 'Board status columns' })).toBeVisible()
     await page.getByRole('button', { name: 'List view' }).click()
 
-    // Folders & Tags tabs
+    // Folders & Tags tabs (including aligned SVG tree connectors)
     await nav.getByRole('button', { name: '[folders]' }).click()
     await expect(page.locator('[data-folder-name="Work"]')).toBeVisible()
+    await expect(page.locator('[data-folder-name="Work/TRADING-ERP/REVISIONS"]')).toBeVisible()
+    const treeGeometry = await page.evaluate(() => {
+      const workRow = document.querySelector('[data-folder-name="Work"]')?.closest('.m-folder-row')
+      const erpRow = document.querySelector('[data-folder-name="Work/TRADING-ERP"]')?.closest('.m-folder-row')
+      const revRow = document.querySelector('[data-folder-name="Work/TRADING-ERP/REVISIONS"]')?.closest('.m-folder-row')
+      const workStem = workRow?.querySelector<SVGSVGElement>('.m-folder-tree-parent-stem')?.getBoundingClientRect()
+      const erpSeg0 = erpRow?.querySelectorAll<SVGSVGElement>('.m-folder-tree-segment')[0]?.getBoundingClientRect()
+      const erpStem = erpRow?.querySelector<SVGSVGElement>('.m-folder-tree-parent-stem')?.getBoundingClientRect()
+      const revSeg1 = revRow?.querySelectorAll<SVGSVGElement>('.m-folder-tree-segment')[1]?.getBoundingClientRect()
+      return {
+        workStemX: workStem?.left ?? -1,
+        erpSeg0X: erpSeg0?.left ?? -2,
+        erpStemX: erpStem?.left ?? -1,
+        revSeg1X: revSeg1?.left ?? -2,
+        workStemBottom: workStem?.bottom ?? -1,
+        erpSeg0Top: erpSeg0?.top ?? -2,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      }
+    })
+    expect(Math.abs(treeGeometry.workStemX - treeGeometry.erpSeg0X)).toBeLessThanOrEqual(1)
+    expect(Math.abs(treeGeometry.erpStemX - treeGeometry.revSeg1X)).toBeLessThanOrEqual(1)
+    expect(Math.abs(treeGeometry.workStemBottom - treeGeometry.erpSeg0Top)).toBeLessThanOrEqual(1)
+    expect(treeGeometry.overflow).toBeLessThanOrEqual(1)
+
     await nav.getByRole('button', { name: '[tags]' }).click()
     await expect(page.getByText('#mobile')).toBeVisible()
 
@@ -140,4 +170,118 @@ test('mobile shell (iPhone 390x844): long note body expands fully in fullscreen 
   expect(overflow).toBeLessThanOrEqual(1)
 
   await context.close()
+})
+
+test('mobile markdown preview & slide presentation adapt dynamically across portrait and landscape viewports with zero horizontal overflow', async ({ browser, baseURL }) => {
+  const richMarkdown = [
+    '# Mobile Architecture Deep Dive',
+    '',
+    'Inline long endpoint: `https://api.terminote.example.com/v1/workspaces/engineering/architecture/diagrams/super-long-identifier-token`',
+    '',
+    '- Top level bullet',
+    '  - Nested level 1',
+    '    - Nested level 2',
+    '- [ ] Verify responsive tables',
+    '- [x] Verify adaptive slides',
+    '',
+    '## System Diagram',
+    '```text',
+    '+------------------------+        HTTP + SSE (:43110)        +------------------------+',
+    '|   Terminote Mobile     | <-------------------------------> |    terminote-bridge    |',
+    '+------------------------+                                   +------------------------+',
+    '```',
+    '',
+    '## Comparison Matrix',
+    '| Component | Protocol | Latency | Mobile Behavior | Notes |',
+    '| --- | --- | --- | --- | --- |',
+    '| Local Vault | fs.watch | <10ms | Syncs seamlessly across devices | Zero-dependency runtime |',
+    '| SlideDeck | Touch + Keys | 0ms | Fluid clamp typography + 2-col grid | Works portrait & landscape |',
+  ].join('\n')
+
+  for (const vp of [
+    { name: 'portrait-390', width: 390, height: 844, isLandscape: false },
+    { name: 'portrait-360', width: 360, height: 800, isLandscape: false },
+    { name: 'landscape-844', width: 844, height: 390, isLandscape: true },
+  ]) {
+    const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } })
+    await context.addInitScript((body) => {
+      localStorage.setItem('terminote.notes.v1', JSON.stringify([{
+        id: 'rich-mobile-1',
+        title: 'Mobile Architecture Deep Dive',
+        body,
+        folder: 'Work',
+        tags: ['mobile', 'slides'],
+        status: 'active',
+        createdAt: 1,
+        updatedAt: 2,
+      }]))
+      localStorage.setItem('terminote.folders.v1', JSON.stringify(['Work']))
+    }, richMarkdown)
+
+    const page = await context.newPage()
+    await page.goto(baseURL!)
+
+    // Open note in preview mode
+    await page.locator('.m-note-title', { hasText: 'Mobile Architecture Deep Dive' }).click()
+    await expect(page.locator('.m-preview-body')).toBeVisible()
+
+    // Preview must have zero page-level horizontal overflow and keep code & table within viewport width
+    const previewMetrics = await page.evaluate(() => {
+      const codeWrap = document.querySelector<HTMLElement>('.md-code-wrap')?.getBoundingClientRect()
+      const tableWrap = document.querySelector<HTMLElement>('.md-table-wrap')?.getBoundingClientRect()
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        codeRight: codeWrap?.right ?? 0,
+        tableRight: tableWrap?.right ?? 0,
+        innerWidth: window.innerWidth,
+      }
+    })
+    expect(previewMetrics.overflow).toBeLessThanOrEqual(1)
+    expect(previewMetrics.codeRight).toBeLessThanOrEqual(previewMetrics.innerWidth + 1)
+    expect(previewMetrics.tableRight).toBeLessThanOrEqual(previewMetrics.innerWidth + 1)
+
+    // Launch SlideDeck presentation
+    await page.getByRole('button', { name: 'Present note' }).click()
+    const deck = page.getByRole('dialog', { name: 'Presenting: Mobile Architecture Deep Dive' })
+    await expect(deck).toBeVisible()
+
+    // Check HUD buttons fit viewport & touch target height on portrait
+    const hudMetrics = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>('.slide-hud-controls button')]
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        minHeight: Math.min(...buttons.map((b) => b.getBoundingClientRect().height)),
+        maxRight: Math.max(...buttons.map((b) => b.getBoundingClientRect().right)),
+        innerWidth: window.innerWidth,
+      }
+    })
+    expect(hudMetrics.overflow).toBeLessThanOrEqual(1)
+    expect(hudMetrics.maxRight).toBeLessThanOrEqual(hudMetrics.innerWidth + 1)
+    if (!vp.isLandscape) expect(hudMetrics.minHeight).toBeGreaterThanOrEqual(40)
+
+    // Step to Code slide (Slide 2) & Table slide (Slide 3) -> zero page overflow
+    await deck.getByRole('button', { name: 'Next slide' }).click()
+    await expect(deck.getByText('02 / 03')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+
+    await deck.getByRole('button', { name: 'Next slide' }).click()
+    await expect(deck.getByText('03 / 03')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+
+    // Open overview grid -> multi-column on 390px+ and jumps cleanly
+    await deck.getByRole('button', { name: 'Toggle slide overview' }).click()
+    await expect(deck.getByRole('region', { name: 'Slide overview' })).toBeVisible()
+    if (vp.width >= 390) {
+      const firstRowCount = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll<HTMLElement>('.slide-overview-card')]
+        const firstTop = cards[0]?.getBoundingClientRect().top ?? 0
+        return cards.filter((c) => Math.abs(c.getBoundingClientRect().top - firstTop) <= 4).length
+      })
+      expect(firstRowCount).toBeGreaterThanOrEqual(2)
+    }
+
+    await deck.getByRole('button', { name: 'Exit presentation' }).click()
+    await expect(deck).toHaveCount(0)
+    await context.close()
+  }
 })

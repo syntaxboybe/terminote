@@ -305,4 +305,56 @@ describe('SlideDeck presentation overlay', () => {
     expect(screen.getByText('02 / 04')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Slide Two' })).toBeTruthy()
   })
+
+  it('marks .mobile-shell inert while presenting and restores it on unmount', () => {
+    const shell = document.createElement('div')
+    shell.className = 'mobile-shell'
+    document.body.appendChild(shell)
+    try {
+      const { unmount } = render(
+        <SlideDeck
+          deckTitle="Terminote Pitch"
+          notes={[SINGLE_NOTE]}
+          images={SAMPLE_IMAGES}
+          onClose={vi.fn()}
+        />,
+      )
+
+      expect(shell.inert).toBe(true)
+      unmount()
+      expect(shell.inert).toBe(false)
+    } finally {
+      shell.remove()
+    }
+  })
+
+  it('ignores touch slide swipes that start inside horizontally scrollable code blocks or tables', () => {
+    render(
+      <SlideDeck
+        deckTitle="Terminote Pitch"
+        notes={[SINGLE_NOTE]}
+        images={SAMPLE_IMAGES}
+        onClose={vi.fn()}
+      />,
+    )
+
+    // Go to Slide 2 (contains .md-code-block)
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(screen.getByText('02 / 03')).toBeTruthy()
+
+    const codeBlock = document.querySelector<HTMLElement>('.md-code-block')!
+    Object.defineProperty(codeBlock, 'clientWidth', { configurable: true, value: 300 })
+    Object.defineProperty(codeBlock, 'scrollWidth', { configurable: true, value: 640 })
+
+    // Swiping horizontally inside overflowing code block should NOT advance slide
+    fireEvent.pointerDown(codeBlock, { pointerType: 'touch', clientX: 280, clientY: 200 })
+    fireEvent.pointerUp(codeBlock, { pointerType: 'touch', clientX: 120, clientY: 205 })
+    expect(screen.getByText('02 / 03')).toBeTruthy()
+
+    // Swiping on the slide canvas outside scrollable containers DOES advance slide
+    const canvas = document.querySelector<HTMLElement>('.slide-canvas')!
+    fireEvent.pointerDown(canvas, { pointerType: 'touch', clientX: 280, clientY: 100 })
+    fireEvent.pointerUp(canvas, { pointerType: 'touch', clientX: 120, clientY: 105 })
+    expect(screen.getByText('03 / 03')).toBeTruthy()
+  })
 })
