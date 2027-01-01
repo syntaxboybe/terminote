@@ -1,5 +1,6 @@
 import { isAllowedImageMimeType, isSafeRasterDataUrl, MAX_IMAGE_BYTES } from './noteImages'
 import type { StoredImage } from './noteImages'
+import { sanitizeSketchDocument } from './sketch'
 
 export type NoteStatus = 'active' | 'in-progress' | 'done' | 'archived'
 
@@ -74,6 +75,7 @@ export function validateBackup(value: unknown): { ok: true; notes: Note[]; folde
       if (typeof img.createdAt !== 'number' || !Number.isFinite(img.createdAt)) {
         return { ok: false, error: `Backup image “${key}” needs numeric createdAt.` }
       }
+      const sketch = sanitizeSketchDocument(img.sketch)
       validatedImages[key] = {
         id: img.id,
         name: img.name,
@@ -81,6 +83,7 @@ export function validateBackup(value: unknown): { ok: true; notes: Note[]; folde
         dataUrl: img.dataUrl,
         size: img.size,
         createdAt: img.createdAt,
+        ...(sketch ? { sketch } : {}),
       }
     }
   }

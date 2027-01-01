@@ -38,6 +38,7 @@ type EditorPaneProps = {
   onUpdateNote: (noteId: string, patch: Partial<Note>) => void
   onAddImages: (files: File[]) => Promise<{ added: StoredImage[]; errors: string[] }>
   onRemoveImageFromNote: (noteId: string, ref: MarkdownImageRef) => void
+  onOpenSketch?: (noteId: string, options?: { editingImageId?: string; insertAt?: { start: number; end: number } }) => void
   onDeleteNote: (noteId: string) => void
   onToggleNoteHidden: (noteId: string) => void
   onExportMarkdown: (note: Note) => void
@@ -64,6 +65,7 @@ export default function EditorPane({
   onUpdateNote,
   onAddImages,
   onRemoveImageFromNote,
+  onOpenSketch,
   onDeleteNote,
   onToggleNoteHidden,
   onExportMarkdown,
@@ -437,6 +439,21 @@ export default function EditorPane({
               >
                 [image]
               </button>
+              {onOpenSketch && (
+                <button
+                  type="button"
+                  className="editor-image-button"
+                  data-tooltip="Draw sketch"
+                  aria-label="Draw sketch"
+                  onClick={() => {
+                    const el = bodyInputRef.current
+                    const insertAt = el ? { start: el.selectionStart, end: el.selectionEnd } : undefined
+                    onOpenSketch(note.id, { insertAt })
+                  }}
+                >
+                  [draw]
+                </button>
+              )}
               <input
                 ref={imageInputRef}
                 className="sr-only-file-input"
@@ -530,6 +547,7 @@ export default function EditorPane({
               {renderMarkdown(note.body, {
                 images,
                 onCopyImage: (src, alt, key) => { void handleCopyImage(src, alt, key) },
+                onEditImage: onOpenSketch ? (imageId) => onOpenSketch(note.id, { editingImageId: imageId }) : undefined,
                 copiedImageKey,
                 tableStyles: noteTableStyles,
                 onChangeTableStyle: handleChangeTableStyle,
@@ -588,6 +606,15 @@ export default function EditorPane({
                         <div className="note-image-card-meta">
                           <span className="note-image-name">{label}</span>
                           <div className="note-image-actions">
+                            {ref.imageId && images[ref.imageId]?.sketch && onOpenSketch && (
+                              <button
+                                type="button"
+                                aria-label={`Edit sketch ${label}`}
+                                onClick={() => onOpenSketch(note.id, { editingImageId: ref.imageId ?? undefined })}
+                              >
+                                [edit]
+                              </button>
+                            )}
                             {resolvedSrc && (
                               <button
                                 type="button"

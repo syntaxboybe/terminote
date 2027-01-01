@@ -1,4 +1,5 @@
 import type { Note } from './backup'
+import type { SketchDocument } from './sketch'
 
 export const IMAGE_SCHEME = 'terminote-img://'
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -20,6 +21,7 @@ export type StoredImage = {
   dataUrl: string
   size: number
   createdAt: number
+  sketch?: SketchDocument
 }
 
 export type MarkdownImageRef = {

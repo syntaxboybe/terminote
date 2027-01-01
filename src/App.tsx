@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, CSSProperties, DragEvent, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import './App.css'
 import './mobile.css'
+import './sketch.css'
 import './theme-overrides.css'
 import './theme-picker-overrides.css'
 import { mergeNotes, validateBackup } from './backup'
@@ -21,6 +22,8 @@ import CustomCaret from './CustomCaret'
 import BrandLogo from './BrandLogo'
 import { syncThemeFavicon } from './brandLogoTheme'
 import SlideDeck from './SlideDeck'
+import SketchModal from './SketchModal'
+import type { SketchSavePayload } from './SketchModal'
 import SyncModal from './SyncModal'
 import type { SyncMode } from './SyncModal'
 import MobileWorkspace from './MobileWorkspace'
@@ -67,7 +70,10 @@ import { applyRadius, clampRadius, loadRadius, MAX_RADIUS, MIN_RADIUS, RADIUS_PR
 import { fileToStoredImage, listAllImages, pruneUnusedImages, putImages } from './imageStore'
 import {
   collectReferencedImageIds,
+  dataUrlToBytes,
   extractInlineDataImages,
+  formatImageMarkdown,
+  insertImageMarkdown,
   removeImageRef,
   rewriteImagesForInlineMarkdown,
   rewriteImagesForZip,
@@ -230,6 +236,11 @@ function App() {
     noteIds: string[]
     tableStylesByNoteId: Record<string, Record<string, TableStyle>>
   } | null>(null)
+  const [sketchTarget, setSketchTarget] = useState<{
+    noteId: string
+    editingImageId?: string
+    insertAt?: { start: number; end: number }
+  } | null>(null)
   const [updateReady, setUpdateReady] = useState(false)
   const [vimMode, setVimMode] = useState<'normal' | 'insert'>('normal')
   const isMobile = useIsMobile(900)
@@ -250,7 +261,7 @@ function App() {
     notesRef.current = notes
     foldersRef.current = folders
   }, [notes, folders])
-  const isSafeToAutoUpdate = saveState === 'saved' && !confirmation && !renameTarget && !newFolderOpen && !keybindHelp && !syncModalOpen && !presentingState
+  const isSafeToAutoUpdate = saveState === 'saved' && !confirmation && !renameTarget && !newFolderOpen && !keybindHelp && !syncModalOpen && !presentingState && !sketchTarget
   const registerEditorHandle = useCallback((paneId: string, handle: EditorPaneHandle | null) => {
     if (handle) editorHandlesRef.current.set(paneId, handle)
     else editorHandlesRef.current.delete(paneId)
@@ -266,6 +277,7 @@ function App() {
 
   useEffect(() => {
     return registerAndroidBackHandler(() => {
+      if (sketchTarget) { setSketchTarget(null); return true }
       if (presentingState) { setPresentingState(null); return true }
       if (confirmation) { setConfirmation(null); return true }
       if (renameTarget) { setRenameTarget(null); return true }
@@ -275,7 +287,7 @@ function App() {
       if (changelogOpen) { setChangelogOpen(false); return true }
       return false
     })
-  }, [presentingState, confirmation, renameTarget, newFolderOpen, syncModalOpen, keybindHelp, changelogOpen])
+  }, [sketchTarget, presentingState, confirmation, renameTarget, newFolderOpen, syncModalOpen, keybindHelp, changelogOpen])
 
   useEffect(() => {
     if (!import.meta.env.PROD || !('serviceWorker' in navigator) || isAndroidApp()) return
@@ -847,7 +859,7 @@ function App() {
 
   const globalKeyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
   globalKeyHandlerRef.current = (event: KeyboardEvent) => {
-    const anyModalOpen = Boolean(confirmation || keybindHelp || renameTarget || newFolderOpen || syncModalOpen || presentingState)
+    const anyModalOpen = Boolean(confirmation || keybindHelp || renameTarget || newFolderOpen || syncModalOpen || presentingState || sketchTarget)
     if (changelogOpen && !anyModalOpen) {
       const codeKeys: Record<string, string> = { KeyR: 'r' }
       const nonAsciiLetter = !/^[a-z]$/i.test(event.key)
@@ -1884,6 +1896,47 @@ function App() {
     return { added, errors }
   }
 
+  async function handleSaveSketch(payload: SketchSavePayload) {
+    if (!sketchTarget) return
+    const targetNoteId = sketchTarget.noteId
+    const insertAt = sketchTarget.insertAt
+    const existing = payload.editingImageId ? images[payload.editingImageId] : undefined
+    const id = existing?.id ?? `sketch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+    const safeName = `${safeFileSegment(payload.name || 'sketch')}.png`
+    let byteLength = payload.dataUrl.length
+    try {
+      const decoded = dataUrlToBytes(payload.dataUrl)
+      if (decoded) byteLength = decoded.byteLength
+    } catch {
+      // Fallback to string length if data URL bytes fail.
+    }
+    const stored: StoredImage = {
+      id,
+      name: safeName,
+      mimeType: 'image/png',
+      dataUrl: payload.dataUrl,
+      size: Math.max(1, byteLength),
+      createdAt: existing?.createdAt ?? Date.now(),
+      sketch: payload.sketch,
+    }
+    await putImages([stored])
+    setImages((current) => ({ ...current, [stored.id]: stored }))
+    setNotes((all) =>
+      all.map((item) => {
+        if (item.id !== targetNoteId) return item
+        if (existing) {
+          return { ...item, updatedAt: Date.now() }
+        }
+        const snippet = formatImageMarkdown(payload.name || 'sketch', stored.id)
+        const start = insertAt ? insertAt.start : item.body.length
+        const end = insertAt ? insertAt.end : item.body.length
+        const { body } = insertImageMarkdown(item.body, start, end, snippet)
+        return { ...item, body, updatedAt: Date.now() }
+      }),
+    )
+    setSketchTarget(null)
+  }
+
   function handleRemoveImageFromNote(noteId: string, ref: MarkdownImageRef) {
     const target = notes.find((note) => note.id === noteId)
     if (!target) return
@@ -2467,6 +2520,7 @@ function App() {
         onUpdateNote={updateNoteById}
         onAddImages={handleAddImages}
         onRemoveImageFromNote={handleRemoveImageFromNote}
+        onOpenSketch={(noteId, options) => setSketchTarget({ noteId, ...options })}
         onDeleteNote={requestDeleteNote}
         onToggleNoteHidden={toggleNoteHidden}
         onExportMarkdown={exportMarkdownNote}
@@ -2593,6 +2647,7 @@ function App() {
           onImportJsonBackup={importNotes}
           onAddImages={handleAddImages}
           onRemoveImageFromNote={handleRemoveImageFromNote}
+          onOpenSketch={(noteId, options) => setSketchTarget({ noteId, ...options })}
           onRetrySave={() => { const result = persistNotes(localStorage, STORAGE_KEY, notes); setSaveState(result.ok ? 'saved' : 'error') }}
           onOpenSyncModal={() => setSyncModalOpen(true)}
         />
@@ -2671,6 +2726,19 @@ function App() {
           onDisconnect={handleDisconnectSync}
         />
       )}
+      {sketchTarget && (() => {
+        const existing = sketchTarget.editingImageId ? images[sketchTarget.editingImageId] : undefined
+        const initialName = existing?.name ? existing.name.replace(/\.png$/i, '') : undefined
+        return (
+          <SketchModal
+            initialName={initialName}
+            initialSketch={existing?.sketch}
+            editingImageId={existing?.id ?? null}
+            onClose={() => setSketchTarget(null)}
+            onSave={(payload) => { void handleSaveSketch(payload) }}
+          />
+        )
+      })()}
       {presentingState && (() => {
         const deckNotes = presentingState.noteIds
           .map((id) => notes.find((item) => item.id === id && item.deletedAt === undefined))

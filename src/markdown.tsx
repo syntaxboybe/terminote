@@ -7,6 +7,7 @@ import type { ParsedTable, TableStyle } from './markdownTables'
 export type RenderMarkdownOptions = {
   images?: Record<string, StoredImage>
   onCopyImage?: (resolvedSrc: string, alt: string, imageKey: string) => void
+  onEditImage?: (imageId: string) => void
   copiedImageKey?: string | null
   tableStyles?: Record<string, TableStyle>
   onChangeTableStyle?: (tableKey: string, style: TableStyle) => void
@@ -128,20 +129,36 @@ function renderImageFigure(
     )
   }
   const copied = options?.copiedImageKey === key
+  const localId = parseLocalImageId(src)
+  const canEditSketch = Boolean(localId && options?.onEditImage && options.images?.[localId]?.sketch)
   return (
     <figure key={key} className="md-image">
       <img src={resolvedSrc} alt={displayAlt} loading="lazy" referrerPolicy="no-referrer" />
       <figcaption className="md-image-bar">
         <span className="md-image-caption">{displayAlt}</span>
-        {options?.onCopyImage && (
-          <button
-            type="button"
-            className="md-image-copy"
-            aria-label={`Copy image ${displayAlt}`}
-            onClick={() => options.onCopyImage?.(resolvedSrc, displayAlt, key)}
-          >
-            {copied ? '[copied]' : '[copy]'}
-          </button>
+        {(canEditSketch || options?.onCopyImage) && (
+          <span className="md-image-actions">
+            {canEditSketch && localId && (
+              <button
+                type="button"
+                className="md-image-copy"
+                aria-label={`Edit sketch ${displayAlt}`}
+                onClick={() => options?.onEditImage?.(localId)}
+              >
+                [edit]
+              </button>
+            )}
+            {options?.onCopyImage && (
+              <button
+                type="button"
+                className="md-image-copy"
+                aria-label={`Copy image ${displayAlt}`}
+                onClick={() => options.onCopyImage?.(resolvedSrc, displayAlt, key)}
+              >
+                {copied ? '[copied]' : '[copy]'}
+              </button>
+            )}
+          </span>
         )}
       </figcaption>
     </figure>

@@ -1,0 +1,345 @@
+.sketch-backdrop {
+  z-index: 46;
+  padding: 16px;
+}
+
+.sketch-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(980px, 100%);
+  height: min(740px, calc(100dvh - 32px));
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.sketch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.sketch-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.sketch-eyebrow {
+  flex: none;
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.sketch-name-input {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  outline: 0;
+  background: var(--black);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.sketch-name-input:focus {
+  border-color: var(--green);
+}
+
+.sketch-head-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sketch-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.sketch-tools-group,
+.sketch-style-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sketch-style-group {
+  gap: 10px;
+}
+
+.sketch-btn,
+.sketch-tool-btn,
+.sketch-width-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.sketch-btn:hover:not(:disabled),
+.sketch-tool-btn:hover,
+.sketch-width-btn:hover {
+  color: var(--green);
+  background: var(--panel-2);
+}
+
+.sketch-btn.active,
+.sketch-tool-btn.active,
+.sketch-width-btn.active {
+  border-color: var(--green-dim);
+  background: var(--panel-2);
+  color: var(--green);
+  font-weight: 700;
+}
+
+.sketch-btn.danger:hover:not(:disabled) {
+  color: var(--red);
+}
+
+.sketch-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sketch-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sketch-swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius);
+}
+
+.sketch-swatch.active {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.sketch-widths {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sketch-width-btn {
+  min-width: 26px;
+  padding: 4px 6px;
+  font-size: 10px;
+}
+
+.sketch-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  background: var(--black);
+  overflow: hidden;
+}
+
+.sketch-stage.bg-transparent .sketch-canvas {
+  background-image:
+    linear-gradient(45deg, color-mix(in srgb, var(--line) 45%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in srgb, var(--line) 45%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in srgb, var(--line) 45%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in srgb, var(--line) 45%, transparent) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.sketch-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  aspect-ratio: 960 / 600;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+.sketch-canvas.tool-text {
+  cursor: text;
+}
+
+.sketch-canvas.tool-eraser {
+  cursor: cell;
+}
+
+.sketch-text-popover {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--green-dim);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.sketch-text-popover input {
+  width: 160px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  outline: 0;
+  background: var(--black);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.sketch-text-popover input:focus {
+  border-color: var(--green);
+}
+
+.sketch-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.sketch-status {
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sketch-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sketch-action-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 11px;
+}
+
+.sketch-action-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.md-image-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+@media (max-width: 900px) {
+  .sketch-backdrop {
+    padding: 0;
+  }
+
+  .sketch-modal {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .sketch-head {
+    padding: calc(8px + env(safe-area-inset-top)) 10px 8px;
+  }
+
+  .sketch-name-input,
+  .sketch-text-popover input {
+    font-size: 16px;
+  }
+
+  .sketch-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 6px 10px;
+    gap: 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .sketch-tools-group,
+  .sketch-style-group {
+    flex-wrap: nowrap;
+    flex: 0 0 auto;
+  }
+
+  .sketch-btn,
+  .sketch-tool-btn,
+  .sketch-width-btn {
+    min-height: 38px;
+    padding: 6px 8px;
+  }
+
+  .sketch-swatch {
+    width: 26px;
+    height: 26px;
+  }
+
+  .sketch-stage {
+    padding: 6px;
+  }
+
+  .sketch-canvas {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
+  }
+
+  .sketch-foot {
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  }
+
+  .sketch-action-btn {
+    min-height: 42px;
+    padding: 8px 14px;
+  }
+}

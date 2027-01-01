@@ -33,6 +33,7 @@ type MobileEditorViewProps = {
   onPermanentDeleteNote: (noteId: string) => void
   onAddImages: (files: File[]) => Promise<{ added: StoredImage[]; errors: string[] }>
   onRemoveImageFromNote: (noteId: string, ref: MarkdownImageRef) => void
+  onOpenSketch?: (noteId: string, options?: { editingImageId?: string; insertAt?: { start: number; end: number } }) => void
   onSelectTag: (tag: string) => void
   onRetrySave: () => void
 }
@@ -56,6 +57,7 @@ export default function MobileEditorView({
   onPermanentDeleteNote,
   onAddImages,
   onRemoveImageFromNote,
+  onOpenSketch,
   onSelectTag,
   onRetrySave,
 }: MobileEditorViewProps) {
@@ -389,6 +391,19 @@ export default function MobileEditorView({
               >
                 [image]
               </button>
+              {onOpenSketch && (
+                <button
+                  type="button"
+                  aria-label="Draw sketch"
+                  onClick={() => {
+                    const el = bodyRef.current
+                    const insertAt = el ? { start: el.selectionStart, end: el.selectionEnd } : undefined
+                    onOpenSketch(note.id, { insertAt })
+                  }}
+                >
+                  [draw]
+                </button>
+              )}
               <input
                 ref={imageInputRef}
                 type="file"
@@ -452,6 +467,15 @@ export default function MobileEditorView({
                       <div className="note-image-card-meta">
                         <span className="note-image-name">{label}</span>
                         <div className="note-image-actions">
+                          {ref.imageId && images[ref.imageId]?.sketch && onOpenSketch && (
+                            <button
+                              type="button"
+                              aria-label={`Edit sketch ${label}`}
+                              onClick={() => onOpenSketch(note.id, { editingImageId: ref.imageId ?? undefined })}
+                            >
+                              [edit]
+                            </button>
+                          )}
                           {resolvedSrc && (
                             <button type="button" onClick={() => void handleCopyImage(resolvedSrc, label, copyKey)}>
                               {copiedImageKey === copyKey ? '[copied]' : '[copy]'}
@@ -474,6 +498,7 @@ export default function MobileEditorView({
               renderMarkdown(note.body, {
                 images,
                 onCopyImage: (src, alt, key) => { void handleCopyImage(src, alt, key) },
+                onEditImage: onOpenSketch ? (imageId) => onOpenSketch(note.id, { editingImageId: imageId }) : undefined,
                 copiedImageKey,
                 tableStyles,
                 onChangeTableStyle: (tableKey, style) => setTableStyles((curr) => ({ ...curr, [tableKey]: style })),
@@ -505,6 +530,19 @@ export default function MobileEditorView({
           <button type="button" aria-label="Insert bullet list" onClick={() => handleMarkdownTool('list')}>[list]</button>
           <button type="button" aria-label="Insert task checkbox" onClick={() => handleMarkdownTool('task')}>[task]</button>
           <button type="button" aria-label="Insert code" onClick={() => handleMarkdownTool('code')}>[code]</button>
+          {onOpenSketch && (
+            <button
+              type="button"
+              aria-label="Draw sketch"
+              onClick={() => {
+                const el = bodyRef.current
+                const insertAt = el ? { start: el.selectionStart, end: el.selectionEnd } : undefined
+                onOpenSketch(note.id, { insertAt })
+              }}
+            >
+              [draw]
+            </button>
+          )}
           <button
             type="button"
             className="m-md-done"
