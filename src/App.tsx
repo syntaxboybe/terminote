@@ -9,7 +9,7 @@ import { mergeNotes } from './backup'
 import type { Note, NoteStatus } from './backup'
 import { persistNotes } from './persistence'
 import { mergeConcurrentNotes } from './sync'
-import { deleteFolderTree, expandFolderAncestors, hasFollowingFolderSibling, isFolderOrDescendant, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
+import { deleteFolderTree, expandFolderAncestors, hasFollowingFolderSibling, isFolderOrDescendant, moveFolderTree, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
 import { shouldHandleGlobalShortcut } from './shortcuts'
 import { noteToMarkdown, safeFileSegment } from './markdownFiles'
 import { moveNotesToTrash, moveNoteToTrash, permanentlyDeleteNote, permanentlyDeleteNotes, restoreNote, restoreNotes } from './trash'
@@ -1939,17 +1939,25 @@ function App() {
     setNoteDropTarget(null)
   }
 
-  function reorderNoteById(sourceId: string, targetId: string, position: 'before' | 'after' = 'before') {
+  function reorderNoteById(
+    sourceId: string,
+    targetId: string,
+    position: 'before' | 'after' = 'before',
+    pinnedOverride?: boolean,
+  ) {
     if (sourceId === targetId) return
     setNotes((all) => {
-      const from = all.findIndex((note) => note.id === sourceId)
-      const to = all.findIndex((note) => note.id === targetId)
+      const sorted = [...all].sort((a, b) => (b.order ?? b.updatedAt) - (a.order ?? a.updatedAt))
+      const from = sorted.findIndex((note) => note.id === sourceId)
+      const to = sorted.findIndex((note) => note.id === targetId)
       if (from < 0 || to < 0) return all
-      const next = [...all]
-      const [moved] = next.splice(from, 1)
-      const targetIndex = next.findIndex((note) => note.id === targetId)
-      next.splice(Math.max(0, targetIndex + (position === 'after' ? 1 : 0)), 0, moved)
-      return next.map((note, index) => ({ ...note, order: next.length - index }))
+      const [rawMoved] = sorted.splice(from, 1)
+      const moved = pinnedOverride !== undefined
+        ? { ...rawMoved, pinned: pinnedOverride }
+        : rawMoved
+      const targetIndex = sorted.findIndex((note) => note.id === targetId)
+      sorted.splice(Math.max(0, targetIndex + (position === 'after' ? 1 : 0)), 0, moved)
+      return sorted.map((note, index) => ({ ...note, order: sorted.length - index }))
     })
     setDraggedNoteId(null)
     setNoteDropTarget(null)
@@ -1959,11 +1967,38 @@ function App() {
     if (draggedNoteId) reorderNoteById(draggedNoteId, targetId, position)
   }
 
-  function reorderFolder(targetFolder: string, position: 'before' | 'after' = 'before') {
-    if (!draggedFolder || draggedFolder === targetFolder) return
-    setFolders((all) => reorderFolderTree(all, draggedFolder, targetFolder, position))
+  function reorderFolderByName(sourceFolder: string, targetFolder: string, position: 'before' | 'after' = 'before') {
+    if (!sourceFolder || sourceFolder === targetFolder) return
+    setFolders((all) => reorderFolderTree(all, sourceFolder, targetFolder, position))
     setDraggedFolder(null)
     setFolderDropTarget(null)
+  }
+
+  function moveFolderToParent(sourceFolder: string, targetParent: string) {
+    const result = moveFolderTree(folders, notes, hiddenFolders, sourceFolder, targetParent)
+    if (!result.ok) return
+    setFolders(result.folders)
+    setNotes(result.notes)
+    setHiddenFolders(result.hiddenFolders)
+    setExpandedFolders((current) => [
+      ...new Set([
+        ...current.map((item) =>
+          isFolderOrDescendant(item, sourceFolder)
+            ? `${result.destination}${item.slice(sourceFolder.length)}`
+            : item,
+        ),
+        ...(targetParent ? [targetParent] : []),
+        result.destination,
+      ]),
+    ])
+    if (isFolderOrDescendant(folderFilter, sourceFolder)) {
+      setFolderFilter(`${result.destination}${folderFilter.slice(sourceFolder.length)}`)
+    }
+  }
+
+  function reorderFolder(targetFolder: string, position: 'before' | 'after' = 'before') {
+    if (!draggedFolder || draggedFolder === targetFolder) return
+    reorderFolderByName(draggedFolder, targetFolder, position)
   }
 
   function requestDeleteNote(noteId: string) {
@@ -2737,6 +2772,10 @@ function App() {
           onDeleteFolder={deleteFolder}
           onToggleFolderHidden={toggleFolderHidden}
           onToggleFolderExpanded={toggleFolderExpanded}
+          onReorderNote={reorderNoteById}
+          onMoveNoteToFolder={moveNoteToFolder}
+          onReorderFolder={reorderFolderByName}
+          onMoveFolderToParent={moveFolderToParent}
           onPresentNote={(noteId, styles) => {
             const target = notes.find((item) => item.id === noteId)
             setPresentingState({

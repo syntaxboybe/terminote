@@ -118,3 +118,44 @@ export function deleteFolderTree(folders: string[], notes: Note[], folder: strin
     movedNotes,
   }
 }
+
+export function moveFolderTree(
+  folders: string[],
+  notes: Note[],
+  hiddenFolders: string[],
+  sourceFolder: string,
+  targetParent: string,
+):
+  | { ok: true; destination: string; folders: string[]; notes: Note[]; hiddenFolders: string[] }
+  | { ok: false; reason: 'invalid' | 'same-parent' | 'descendant' | 'collision' } {
+  const ordered = normalizeFolderTree(folders)
+  if (!sourceFolder || !ordered.includes(sourceFolder)) return { ok: false, reason: 'invalid' }
+  if (targetParent && !ordered.includes(targetParent)) return { ok: false, reason: 'invalid' }
+  if (targetParent && isFolderOrDescendant(targetParent, sourceFolder)) return { ok: false, reason: 'descendant' }
+  if (folderParent(sourceFolder) === targetParent) return { ok: false, reason: 'same-parent' }
+
+  const leafName = sourceFolder.split('/').pop() || sourceFolder
+  const destination = targetParent ? `${targetParent}/${leafName}` : leafName
+  const subtree = folderSubtree(ordered, sourceFolder)
+  const mapped = subtree.map((item) => `${destination}${item.slice(sourceFolder.length)}`)
+  const remaining = ordered.filter((item) => !subtree.includes(item))
+  if (mapped.some((item) => remaining.includes(item))) {
+    return { ok: false, reason: 'collision' }
+  }
+
+  return {
+    ok: true,
+    destination,
+    folders: normalizeFolderTree([...remaining, ...mapped]),
+    notes: notes.map((note) =>
+      isFolderOrDescendant(note.folder, sourceFolder)
+        ? { ...note, folder: `${destination}${note.folder.slice(sourceFolder.length)}` }
+        : note,
+    ),
+    hiddenFolders: [...new Set(hiddenFolders.map((item) =>
+      isFolderOrDescendant(item, sourceFolder)
+        ? `${destination}${item.slice(sourceFolder.length)}`
+        : item,
+    ))],
+  }
+}

@@ -351,3 +351,50 @@ test('mobile APK: displays in-app update confirmation modal, supports [later] ->
 
   await context.close()
 })
+
+test('mobile shell (iPhone 390x844): drag & drop reorders notes, files note via folder drop strip, and reorders folders', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await context.addInitScript(() => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([
+      { id: 'dn-1', title: 'Alpha note', body: 'First', folder: 'Work', tags: [], status: 'active', createdAt: 1, updatedAt: 300 },
+      { id: 'dn-2', title: 'Beta note', body: 'Second', folder: 'Work', tags: [], status: 'active', createdAt: 1, updatedAt: 200 },
+    ]))
+    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Work', 'Personal']))
+  })
+  const page = await context.newPage()
+  await page.goto(baseURL!)
+
+  // Drag Beta note via [::] handle above Alpha note
+  const betaHandle = page.getByRole('button', { name: 'Drag Beta note' })
+  const alphaCard = page.locator('[data-drop-note-id="dn-1"]')
+  const handleBox = (await betaHandle.boundingBox())!
+  const alphaBox = (await alphaCard.boundingBox())!
+
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2)
+  await page.mouse.down()
+  await expect(page.getByRole('region', { name: 'Drop note into folder' })).toBeVisible()
+  await page.mouse.move(alphaBox.x + alphaBox.width / 2, alphaBox.y + 8, { steps: 6 })
+  await page.mouse.up()
+
+  const orderAfter = await page.locator('[data-note-id]').evaluateAll((els) => els.map((el) => el.getAttribute('data-note-id')))
+  expect(orderAfter).toEqual(['dn-2', 'dn-1'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+
+  // Switch to Folders tab and drag Personal before Work
+  await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('button', { name: '[folders]' }).click()
+  const personalHandle = page.getByRole('button', { name: 'Drag folder Personal' })
+  const workRow = page.locator('[data-drop-folder-row="Work"]')
+  const pHandleBox = (await personalHandle.boundingBox())!
+  const workBox = (await workRow.boundingBox())!
+
+  await page.mouse.move(pHandleBox.x + pHandleBox.width / 2, pHandleBox.y + pHandleBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(workBox.x + workBox.width / 2, workBox.y + 6, { steps: 6 })
+  await page.mouse.up()
+
+  const folderOrder = await page.locator('[data-drop-folder-row]').evaluateAll((els) => els.map((el) => el.getAttribute('data-drop-folder-row')))
+  expect(folderOrder).toEqual(['Personal', 'Work'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+
+  await context.close()
+})

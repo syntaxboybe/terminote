@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deleteFolderTree, expandFolderAncestors, hasFollowingFolderSibling, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
+import { deleteFolderTree, expandFolderAncestors, hasFollowingFolderSibling, moveFolderTree, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
 import type { Note } from './backup'
 
 const note = (id: string, folder: string): Note => ({ id, title: id, body: '', folder, tags: [], status: 'active', createdAt: 1, updatedAt: 1 })
@@ -107,5 +107,34 @@ describe('folder tree operations', () => {
   it('expands multi-segment folder paths into clean ancestor chains', () => {
     expect(expandFolderAncestors('Archive / 2026 / Q4')).toEqual(['Archive', 'Archive/2026', 'Archive/2026/Q4'])
     expect(expandFolderAncestors('///')).toEqual([])
+  })
+
+  it('moves a folder subtree into another folder or promotes to root while remapping notes and hiddenFolders', () => {
+    const folders = ['Projects', 'Work', 'Work/Sub', 'Other']
+    const notes = [note('n1', 'Work'), note('n2', 'Work/Sub'), note('n3', 'Other')]
+    const nested = moveFolderTree(folders, notes, ['Work/Sub'], 'Work', 'Projects')
+    expect(nested.ok).toBe(true)
+    if (nested.ok) {
+      expect(nested.destination).toBe('Projects/Work')
+      expect(nested.folders).toEqual(['Projects', 'Projects/Work', 'Projects/Work/Sub', 'Other'])
+      expect(nested.notes.map((n) => n.folder)).toEqual(['Projects/Work', 'Projects/Work/Sub', 'Other'])
+      expect(nested.hiddenFolders).toEqual(['Projects/Work/Sub'])
+
+      // Promote nested folder back to root
+      const promoted = moveFolderTree(nested.folders, nested.notes, nested.hiddenFolders, 'Projects/Work', '')
+      expect(promoted.ok).toBe(true)
+      if (promoted.ok) {
+        expect(promoted.destination).toBe('Work')
+        expect(promoted.folders).toEqual(['Projects', 'Other', 'Work', 'Work/Sub'])
+        expect(promoted.notes.map((n) => n.folder)).toEqual(['Work', 'Work/Sub', 'Other'])
+        expect(promoted.hiddenFolders).toEqual(['Work/Sub'])
+      }
+    }
+
+    // Rejects self/descendant/same-parent/collision without mutating inputs
+    expect(moveFolderTree(folders, notes, [], 'Work', 'Work')).toEqual({ ok: false, reason: 'descendant' })
+    expect(moveFolderTree(folders, notes, [], 'Work', 'Work/Sub')).toEqual({ ok: false, reason: 'descendant' })
+    expect(moveFolderTree(folders, notes, [], 'Work', '')).toEqual({ ok: false, reason: 'same-parent' })
+    expect(moveFolderTree(['Projects', 'Projects/Work', 'Work'], notes, [], 'Work', 'Projects')).toEqual({ ok: false, reason: 'collision' })
   })
 })

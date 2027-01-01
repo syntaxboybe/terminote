@@ -1605,3 +1605,21 @@
 }
 
 .m-update-diag { margin: 0; padding: 6px 10px; border: 1px solid var(--red); border-radius: var(--radius); color: var(--red); font-size: 11px; line-height: 1.4; word-break: break-word; user-select: text; }
+
+/* Mobile Touch Drag & Drop (flat terminal aesthetic, zero shadows) */
+body.is-touch-dragging, body.is-touch-dragging * { user-select: none; -webkit-user-select: none; }
+.m-drag-handle { flex: 0 0 auto; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; min-width: 28px; padding: 0 6px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--muted); font-size: 13px; letter-spacing: 0.04em; cursor: grab; touch-action: none; }
+.m-drag-handle:active { color: var(--green); background: var(--panel-2); cursor: grabbing; }
+.m-folder-drag-handle { border-right: 0; border-left: 1px solid var(--line); min-width: 30px; min-height: 36px; }
+.m-note-card.m-dragging, .m-folder-row.m-dragging { opacity: 0.35; border-style: dashed; border-color: var(--green-dim); }
+.m-note-card.drop-before, .m-folder-row.drop-before { border-top: 2px solid var(--green); }
+.m-note-card.drop-after, .m-folder-row.drop-after { border-bottom: 2px solid var(--green); }
+.m-folder-row.drop-into, .m-all-notes-row.drop-into, .m-board-tabs button.drop-into { border: 1px dashed var(--green); background: color-mix(in srgb, var(--green) 14%, var(--panel)); color: var(--green); }
+.m-drag-ghost { position: fixed; top: 0; left: 0; z-index: 60; display: inline-flex; align-items: center; gap: 8px; max-width: min(260px, 76vw); padding: 7px 11px; border: 1px solid var(--green); border-radius: var(--radius); background: var(--panel); color: var(--text); font-size: 12px; pointer-events: none; box-shadow: none; will-change: transform; }
+.m-drag-ghost strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--green); }
+.m-drag-ghost-tag { flex: 0 0 auto; font-size: 9px; letter-spacing: 0.08em; color: var(--green-dim); border: 1px solid var(--line-bright); padding: 1px 4px; border-radius: var(--radius-sm); }
+.m-folder-drop-strip { position: sticky; bottom: 0; z-index: 35; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--green); background: var(--panel); }
+.m-folder-drop-label { flex: 0 0 auto; font-size: 10px; letter-spacing: 0.08em; color: var(--green); font-weight: 600; }
+.m-folder-drop-chips { display: flex; align-items: center; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; min-width: 0; flex: 1 1 auto; }
+.m-folder-drop-chip { flex: 0 0 auto; padding: 5px 8px; border: 1px solid var(--line-bright); border-radius: var(--radius); background: var(--black); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.m-folder-drop-chip.active { border-color: var(--green); background: color-mix(in srgb, var(--green) 16%, var(--black)); color: var(--green); }

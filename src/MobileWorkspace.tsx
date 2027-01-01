@@ -10,6 +10,7 @@ import type { TableStyle } from './markdownTables'
 import MobileBoardView from './MobileBoardView'
 import MobileEditorView from './MobileEditorView'
 import { extractNoteExcerpt } from './mobileMarkdownTools'
+import { useMobileDrag } from './mobileDrag'
 import { formatApkSize } from './apkRelease'
 import type { AvailableMobileUpdate } from './mobileUpdate'
 import { getApkDownloadPageUrl, isAndroidApp, registerAndroidBackHandler } from './nativeBridge'
@@ -89,6 +90,10 @@ type MobileWorkspaceProps<T extends string> = {
   onDeleteFolder: (folder: string) => void
   onToggleFolderHidden: (folder: string) => void
   onToggleFolderExpanded: (folder: string) => void
+  onReorderNote: (sourceId: string, targetId: string, position: 'before' | 'after', pinnedOverride?: boolean) => void
+  onMoveNoteToFolder: (noteId: string, folder: string) => void
+  onReorderFolder: (sourceFolder: string, targetFolder: string, position: 'before' | 'after') => void
+  onMoveFolderToParent: (sourceFolder: string, targetParent: string) => void
   onPresentNote: (noteId: string, tableStyles: Record<string, TableStyle>) => void
   onPresentFolder: (folder: string) => void
   onPresentFilteredNotes: () => void
@@ -165,6 +170,10 @@ export default function MobileWorkspace<T extends string>({
   onDeleteFolder,
   onToggleFolderHidden,
   onToggleFolderExpanded,
+  onReorderNote,
+  onMoveNoteToFolder,
+  onReorderFolder,
+  onMoveFolderToParent,
   onPresentNote,
   onPresentFolder,
   onPresentFilteredNotes,
@@ -184,6 +193,40 @@ export default function MobileWorkspace<T extends string>({
   const [sheet, setSheet] = useState<MobileSheet>('none')
   const [customRadiusDraft, setCustomRadiusDraft] = useState(String(radiusPx))
   const [customFontDraft, setCustomFontDraft] = useState(fontPref.kind === 'custom' ? fontPref.name : '')
+
+  const { activeDrag, dropTarget, startPointerTracking, shouldSuppressClick } = useMobileDrag({
+    onCommit: (drag, target) => {
+      if (drag.kind === 'note') {
+        if (target.kind === 'note') {
+          const sourceNote = notes.find((item) => item.id === drag.id)
+          const pinnedOverride = Boolean(sourceNote?.pinned) !== target.pinned ? target.pinned : undefined
+          onReorderNote(drag.id, target.id, target.position, pinnedOverride)
+        } else if (target.kind === 'note-folder') {
+          onMoveNoteToFolder(drag.id, target.folder)
+        }
+        return
+      }
+      if (drag.kind === 'board-note') {
+        if (target.kind === 'board-note') {
+          onReorderNote(drag.id, target.id, target.position)
+        } else if (target.kind === 'board-status') {
+          onUpdateNote(drag.id, { status: target.status })
+        }
+        return
+      }
+      if (drag.kind === 'folder') {
+        if (target.kind === 'folder-root') {
+          onMoveFolderToParent(drag.id, '')
+        } else if (target.kind === 'folder') {
+          if (target.mode === 'into') {
+            onMoveFolderToParent(drag.id, target.folder)
+          } else {
+            onReorderFolder(drag.id, target.folder, target.mode)
+          }
+        }
+      }
+    },
+  })
 
   const activeTab: MobileTab = screen.kind === 'tab' ? screen.tab : screen.returnTab
   const rawEditingNote = screen.kind === 'editor' ? notes.find((item) => item.id === screen.noteId) : undefined
@@ -369,11 +412,16 @@ export default function MobileWorkspace<T extends string>({
     const isBulkSelected = activeSelectedIds.includes(note.id)
     const excerpt = extractNoteExcerpt(note.body)
     const isTrashTab = activeTab === 'trash'
+    const canDragNote = !isTrashTab && !bulkSelecting
+    const isDraggingThis = activeDrag?.kind === 'note' && activeDrag.id === note.id
+    const dropPos = dropTarget?.kind === 'note' && dropTarget.id === note.id ? dropTarget.position : null
     return (
       <article
         key={note.id}
         data-note-id={note.id}
-        className={`m-note-card ${isBulkSelected ? 'bulk-selected' : ''} ${note.hidden ? 'hidden-note' : ''}`.trim()}
+        data-drop-note-id={canDragNote ? note.id : undefined}
+        data-drop-note-pinned={canDragNote ? String(Boolean(note.pinned)) : undefined}
+        className={`m-note-card ${isBulkSelected ? 'bulk-selected' : ''} ${note.hidden ? 'hidden-note' : ''} ${isDraggingThis ? 'm-dragging' : ''} ${dropPos ? `drop-${dropPos}` : ''}`.trim()}
       >
         <div className="m-note-card-body">
           {bulkSelecting && (
@@ -387,10 +435,32 @@ export default function MobileWorkspace<T extends string>({
               {isBulkSelected ? '[x]' : '[ ]'}
             </button>
           )}
+          {canDragNote && (
+            <button
+              type="button"
+              className="m-drag-handle"
+              aria-label={`Drag ${note.title || 'Untitled note'}`}
+              onPointerDown={(event) => startPointerTracking(event, {
+                kind: 'note',
+                id: note.id,
+                label: note.title || 'Untitled note',
+                immediate: true,
+              })}
+            >
+              ::
+            </button>
+          )}
           <button
             type="button"
             className="m-note-card-main"
+            onPointerDown={canDragNote ? (event) => startPointerTracking(event, {
+              kind: 'note',
+              id: note.id,
+              label: note.title || 'Untitled note',
+              immediate: false,
+            }) : undefined}
             onClick={() => {
+              if (shouldSuppressClick()) return
               if (bulkSelecting) onToggleNoteSelected(note.id)
               else openNoteInEditor(note)
             }}
@@ -581,8 +651,13 @@ export default function MobileWorkspace<T extends string>({
               <MobileBoardView
                 notes={displayedNotes}
                 formatDate={formatDate}
-                onOpenNote={(note) => openNoteInEditor(note)}
+                onOpenNote={(note) => {
+                  if (!shouldSuppressClick()) openNoteInEditor(note)
+                }}
                 onChangeStatus={(id, nextStatus) => onUpdateNote(id, { status: nextStatus })}
+                activeDrag={activeDrag}
+                dropTarget={dropTarget}
+                onStartDrag={startPointerTracking}
               />
             ) : (
               <div className="m-notes-list">
@@ -635,10 +710,11 @@ export default function MobileWorkspace<T extends string>({
 
             <button
               type="button"
-              className={`m-all-notes-row ${folderFilter === 'All notes' ? 'selected' : ''}`}
+              data-drop-folder-root="true"
+              className={`m-all-notes-row ${folderFilter === 'All notes' ? 'selected' : ''} ${dropTarget?.kind === 'folder-root' ? 'drop-into' : ''}`.trim()}
               onClick={() => openFolderInNotes('All notes')}
             >
-              <span>All notes</span>
+              <span>{activeDrag?.kind === 'folder' ? 'All notes (drop to move to root)' : 'All notes'}</span>
               <b>{notes.filter((note) => note.deletedAt === undefined).length}</b>
             </button>
 
@@ -650,10 +726,13 @@ export default function MobileWorkspace<T extends string>({
                 const hasVisibleChildren = visibleFolders.some((child) => child.startsWith(`${folder}/`))
                 const isExpanded = expandedFolders.includes(folder)
                 const count = notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length
+                const isDraggingThis = activeDrag?.kind === 'folder' && activeDrag.id === folder
+                const folderDropMode = dropTarget?.kind === 'folder' && dropTarget.folder === folder ? dropTarget.mode : null
                 return (
                   <div
                     key={folder}
-                    className={`m-folder-row ${folderFilter === folder ? 'selected' : ''} ${hasChildren ? 'has-children' : ''}`}
+                    data-drop-folder-row={folder}
+                    className={`m-folder-row ${folderFilter === folder ? 'selected' : ''} ${hasChildren ? 'has-children' : ''} ${isDraggingThis ? 'm-dragging' : ''} ${folderDropMode ? `drop-${folderDropMode}` : ''}`.trim()}
                     style={{ '--folder-depth': depth } as CSSProperties}
                   >
                     {hasVisibleChildren && (
@@ -665,7 +744,16 @@ export default function MobileWorkspace<T extends string>({
                       type="button"
                       className="m-folder-main"
                       data-folder-name={folder}
-                      onClick={() => openFolderInNotes(folder)}
+                      onPointerDown={(event) => startPointerTracking(event, {
+                        kind: 'folder',
+                        id: folder,
+                        label: parts[parts.length - 1] || folder,
+                        immediate: false,
+                      })}
+                      onClick={() => {
+                        if (shouldSuppressClick()) return
+                        openFolderInNotes(folder)
+                      }}
                     >
                       <span className="m-folder-tree-gutter" aria-hidden="true">
                         {Array.from({ length: depth }, (_, level) => {
@@ -698,6 +786,19 @@ export default function MobileWorkspace<T extends string>({
                       </button>
                     )}
                     <span className="m-folder-count">{count}</span>
+                    <button
+                      type="button"
+                      className="m-drag-handle m-folder-drag-handle"
+                      aria-label={`Drag folder ${folder}`}
+                      onPointerDown={(event) => startPointerTracking(event, {
+                        kind: 'folder',
+                        id: folder,
+                        label: parts[parts.length - 1] || folder,
+                        immediate: true,
+                      })}
+                    >
+                      ::
+                    </button>
                     <button
                       type="button"
                       className="m-folder-more"
@@ -748,6 +849,40 @@ export default function MobileWorkspace<T extends string>({
           </section>
         )}
       </div>
+
+      {activeDrag?.kind === 'note' && (
+        <div className="m-folder-drop-strip" role="region" aria-label="Drop note into folder">
+          <span className="m-folder-drop-label">MOVE TO:</span>
+          <div className="m-folder-drop-chips">
+            <span
+              data-drop-note-folder=""
+              className={`m-folder-drop-chip ${dropTarget?.kind === 'note-folder' && dropTarget.folder === '' ? 'active' : ''}`}
+            >
+              [unfiled]
+            </span>
+            {visibleFolders.map((folder) => (
+              <span
+                key={folder}
+                data-drop-note-folder={folder}
+                className={`m-folder-drop-chip ${dropTarget?.kind === 'note-folder' && dropTarget.folder === folder ? 'active' : ''}`}
+              >
+                {`[${folder.split('/').pop() || folder}]`}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeDrag && (
+        <div
+          className="m-drag-ghost"
+          aria-hidden="true"
+          style={{ transform: `translate3d(${Math.round(activeDrag.x + 12)}px, ${Math.round(activeDrag.y - 24)}px, 0)` }}
+        >
+          <span className="m-drag-ghost-tag">{activeDrag.kind === 'folder' ? 'FOLDER' : 'NOTE'}</span>
+          <strong>{activeDrag.label}</strong>
+        </div>
+      )}
 
       <nav className="m-bottom-nav" aria-label="Mobile navigation">
         <button

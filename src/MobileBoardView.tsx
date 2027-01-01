@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { Note, NoteStatus } from './backup'
+import type { ActiveMobileDrag, MobileDragKind, MobileDropTarget } from './mobileDrag'
 import { extractNoteExcerpt } from './mobileMarkdownTools'
 
 const BOARD_STATUSES: { value: NoteStatus; shortLabel: string; label: string }[] = [
@@ -14,6 +16,12 @@ type MobileBoardViewProps = {
   formatDate: (timestamp: number) => string
   onOpenNote: (note: Note) => void
   onChangeStatus: (noteId: string, nextStatus: NoteStatus) => void
+  activeDrag?: ActiveMobileDrag | null
+  dropTarget?: MobileDropTarget | null
+  onStartDrag?: (
+    event: ReactPointerEvent,
+    item: { kind: MobileDragKind; id: string; label: string; immediate: boolean },
+  ) => void
 }
 
 export default function MobileBoardView({
@@ -21,6 +29,9 @@ export default function MobileBoardView({
   formatDate,
   onOpenNote,
   onChangeStatus,
+  activeDrag = null,
+  dropTarget = null,
+  onStartDrag,
 }: MobileBoardViewProps) {
   const [activeStatus, setActiveStatus] = useState<NoteStatus>('active')
   const trackRef = useRef<HTMLDivElement>(null)
@@ -69,13 +80,15 @@ export default function MobileBoardView({
       <div className="m-board-tabs" role="tablist" aria-label="Board status columns">
         {BOARD_STATUSES.map((item) => {
           const count = notes.filter((n) => n.status === item.value).length
+          const isDropStatus = dropTarget?.kind === 'board-status' && dropTarget.status === item.value
           return (
             <button
               key={item.value}
               type="button"
               role="tab"
+              data-drop-board-status={item.value}
               aria-selected={activeStatus === item.value}
-              className={activeStatus === item.value ? 'active' : undefined}
+              className={`${activeStatus === item.value ? 'active' : ''} ${isDropStatus ? 'drop-into' : ''}`.trim() || undefined}
               onClick={() => selectStatus(item.value)}
             >
               {`[${item.shortLabel}]`}
@@ -108,19 +121,48 @@ export default function MobileBoardView({
               <div className="m-board-cards">
                 {colNotes.map((note) => {
                   const excerpt = extractNoteExcerpt(note.body)
+                  const isDraggingThis = activeDrag?.kind === 'board-note' && activeDrag.id === note.id
+                  const dropPos = dropTarget?.kind === 'board-note' && dropTarget.id === note.id ? dropTarget.position : null
                   return (
-                    <article key={note.id} className="m-note-card">
-                      <button
-                        type="button"
-                        className="m-note-card-main"
-                        onClick={() => onOpenNote(note)}
-                      >
-                        <div className="m-note-card-top">
-                          <strong className="m-note-title">{note.title || 'Untitled note'}</strong>
-                          <time className="m-note-time">{formatDate(note.updatedAt)}</time>
-                        </div>
-                        {excerpt && <p className="m-note-excerpt">{excerpt}</p>}
-                      </button>
+                    <article
+                      key={note.id}
+                      data-drop-board-note={note.id}
+                      className={`m-note-card ${isDraggingThis ? 'm-dragging' : ''} ${dropPos ? `drop-${dropPos}` : ''}`.trim()}
+                    >
+                      <div className="m-note-card-body">
+                        {onStartDrag && (
+                          <button
+                            type="button"
+                            className="m-drag-handle"
+                            aria-label={`Drag ${note.title || 'Untitled note'}`}
+                            onPointerDown={(event) => onStartDrag(event, {
+                              kind: 'board-note',
+                              id: note.id,
+                              label: note.title || 'Untitled note',
+                              immediate: true,
+                            })}
+                          >
+                            ::
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="m-note-card-main"
+                          onPointerDown={onStartDrag ? (event) => onStartDrag(event, {
+                            kind: 'board-note',
+                            id: note.id,
+                            label: note.title || 'Untitled note',
+                            immediate: false,
+                          }) : undefined}
+                          onClick={() => onOpenNote(note)}
+                        >
+                          <div className="m-note-card-top">
+                            <strong className="m-note-title">{note.title || 'Untitled note'}</strong>
+                            <time className="m-note-time">{formatDate(note.updatedAt)}</time>
+                          </div>
+                          {excerpt && <p className="m-note-excerpt">{excerpt}</p>}
+                        </button>
+                      </div>
                       <div className="m-note-card-foot">
                         <span className="m-note-folder">{note.folder ? note.folder.split('/').pop() : 'unfiled'}</span>
                         <button

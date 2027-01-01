@@ -253,4 +253,60 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     expect(document.querySelector('.app-shell')?.className).toContain('theme-dracula')
     expect(JSON.parse(localStorage.getItem('terminote.folders.v1') || '[]')).toContain('Imported/EmptySub')
   })
+
+  it('supports touch/pointer drag & drop for reordering notes, filing into folders via drop strip, and reordering/nesting folders', async () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([
+      { id: 'n-a', title: 'Alpha', body: 'First', folder: 'Projects', tags: [], status: 'active', createdAt: 1, updatedAt: 300 },
+      { id: 'n-b', title: 'Beta', body: 'Second', folder: 'Projects', tags: [], status: 'active', createdAt: 1, updatedAt: 200 },
+    ]))
+    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Projects', 'Personal']))
+    render(<App />)
+
+    // Mock card rects for jsdom hit-testing: Alpha (y 100..160), Beta (y 170..230)
+    const alphaCard = document.querySelector<HTMLElement>('[data-drop-note-id="n-a"]')!
+    const betaCard = document.querySelector<HTMLElement>('[data-drop-note-id="n-b"]')!
+    vi.spyOn(alphaCard, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 360, top: 100, bottom: 160, width: 360, height: 60, x: 0, y: 100, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(betaCard, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 360, top: 170, bottom: 230, width: 360, height: 60, x: 0, y: 170, toJSON: () => ({}) } as DOMRect)
+
+    // Drag Beta via [::] handle above Alpha's midpoint (y=110 -> before Alpha)
+    const betaHandle = screen.getByRole('button', { name: 'Drag Beta' })
+    fireEvent.pointerDown(betaHandle, { pointerId: 1, button: 0, clientX: 20, clientY: 200 })
+    // Floating folder drop strip should appear while dragging a note
+    expect(screen.getByRole('region', { name: 'Drop note into folder' })).toBeTruthy()
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 120, clientY: 110 })
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 120, clientY: 110 })
+
+    // Verify Beta is now ordered before Alpha
+    const orderedIds = [...document.querySelectorAll<HTMLElement>('[data-note-id]')].map((el) => el.dataset.noteId)
+    expect(orderedIds).toEqual(['n-b', 'n-a'])
+
+    // Drag Beta onto the Personal chip in the folder drop strip
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Drag Beta' }), { pointerId: 2, button: 0, clientX: 20, clientY: 120 })
+    const personalChip = document.querySelector<HTMLElement>('[data-drop-note-folder="Personal"]')!
+    vi.spyOn(personalChip, 'getBoundingClientRect').mockReturnValue({ left: 100, right: 200, top: 700, bottom: 740, width: 100, height: 40, x: 100, y: 700, toJSON: () => ({}) } as DOMRect)
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 150, clientY: 720 })
+    fireEvent.pointerUp(window, { pointerId: 2, clientX: 150, clientY: 720 })
+    expect(document.querySelector('[data-note-id="n-b"] .m-note-folder')?.textContent).toBe('Personal')
+
+    // Switch to Folders tab and drag Personal before Projects (top 20% of Projects row)
+    const nav = screen.getByRole('navigation', { name: 'Mobile navigation' })
+    fireEvent.click(within(nav).getByRole('button', { name: '[folders]' }))
+    const projectsRow = document.querySelector<HTMLElement>('[data-drop-folder-row="Projects"]')!
+    const personalRow = document.querySelector<HTMLElement>('[data-drop-folder-row="Personal"]')!
+    vi.spyOn(projectsRow, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 360, top: 100, bottom: 150, width: 360, height: 50, x: 0, y: 100, toJSON: () => ({}) } as DOMRect)
+    vi.spyOn(personalRow, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 360, top: 160, bottom: 210, width: 360, height: 50, x: 0, y: 160, toJSON: () => ({}) } as DOMRect)
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Drag folder Personal' }), { pointerId: 3, button: 0, clientX: 300, clientY: 185 })
+    fireEvent.pointerMove(window, { pointerId: 3, clientX: 180, clientY: 105 })
+    fireEvent.pointerUp(window, { pointerId: 3, clientX: 180, clientY: 105 })
+    expect(JSON.parse(localStorage.getItem('terminote.folders.v1') || '[]')).toEqual(['Personal', 'Projects'])
+
+    // Drag Projects into middle of Personal -> nests Projects as Personal/Projects
+    const personalRowAfter = document.querySelector<HTMLElement>('[data-drop-folder-row="Personal"]')!
+    vi.spyOn(personalRowAfter, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 360, top: 100, bottom: 150, width: 360, height: 50, x: 0, y: 100, toJSON: () => ({}) } as DOMRect)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Drag folder Projects' }), { pointerId: 4, button: 0, clientX: 300, clientY: 185 })
+    fireEvent.pointerMove(window, { pointerId: 4, clientX: 180, clientY: 125 })
+    fireEvent.pointerUp(window, { pointerId: 4, clientX: 180, clientY: 125 })
+    expect(JSON.parse(localStorage.getItem('terminote.folders.v1') || '[]')).toEqual(['Personal', 'Personal/Projects'])
+  })
 })
