@@ -103,3 +103,20 @@ body.is-touch-dragging, body.is-touch-dragging * { user-select: none !important;
 @media (max-width: 400px) { .top-actions > button, .top-actions .theme-trigger, .top-actions .font-trigger, .top-actions .kebab-button, .top-actions .primary-button { padding-inline: 5px; font-size: 10px; }.list-actions > button, .editor-toolbar button { padding-inline: 5px; font-size: 10px; }.note-card-actions button { padding-inline: 5px; font-size: 10px; } }
 @media (hover: none), (pointer: coarse) { .folder-actions { opacity: 1; }.folder-row > .nav-item { padding-right: 54px; }.folder-row:hover > .nav-item b, .folder-row:focus-within > .nav-item b { opacity: 1; } }
 @media (max-width: 900px) { .changelog-page { grid-column: auto; width: 100%; height: auto; min-height: calc(100dvh - 58px); padding: 30px 20px; border-left: 0; } }
+
+.import-modal { max-width: 460px; width: min(460px, calc(100vw - 28px)); box-shadow: none; }
+.import-modal-eyebrow { margin: 0 0 4px; color: var(--green-dim); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
+.import-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 14px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--black); }
+.import-summary-grid dt { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
+.import-summary-grid dd { margin: 3px 0 0; color: var(--text); font-size: 12px; }
+.import-mode-group { display: grid; gap: 8px; margin: 12px 0; }
+.import-mode-btn { display: grid; gap: 3px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--black); color: var(--text); text-align: left; cursor: pointer; }
+.import-mode-btn strong { font-size: 12px; color: var(--text); }
+.import-mode-btn span { font-size: 11px; color: var(--muted); }
+.import-mode-btn.active { border-color: var(--green); background: color-mix(in srgb, var(--green) 10%, var(--black)); }
+.import-mode-btn.active strong { color: var(--green); }
+.import-mode-btn.danger.active { border-color: var(--red); background: color-mix(in srgb, var(--red) 10%, var(--black)); }
+.import-mode-btn.danger.active strong { color: var(--red); }
+.import-prefs-toggle { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; color: var(--text); font-size: 12px; cursor: pointer; }
+.import-prefs-toggle input { width: 15px; height: 15px; accent-color: var(--green); }
+.import-warning { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--red); border-radius: var(--radius); color: var(--red); font-size: 11px; line-height: 1.45; }

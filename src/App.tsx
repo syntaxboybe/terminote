@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent, CSSProperties, DragEvent, FormEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import type { ChangeEvent, CSSProperties, DragEvent, FormEvent, InputHTMLAttributes, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import './App.css'
 import './mobile.css'
 import './sketch.css'
 import './theme-overrides.css'
 import './theme-picker-overrides.css'
-import { mergeNotes, validateBackup } from './backup'
-import type { Backup, Note, NoteStatus } from './backup'
+import { mergeNotes } from './backup'
+import type { Note, NoteStatus } from './backup'
 import { persistNotes } from './persistence'
 import { mergeConcurrentNotes } from './sync'
 import { deleteFolderTree, expandFolderAncestors, hasFollowingFolderSibling, isFolderOrDescendant, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
 import { shouldHandleGlobalShortcut } from './shortcuts'
-import { markdownToNote, noteToMarkdown, safeFileSegment, uniqueArchivePath } from './markdownFiles'
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
+import { noteToMarkdown, safeFileSegment } from './markdownFiles'
 import { moveNotesToTrash, moveNoteToTrash, permanentlyDeleteNote, permanentlyDeleteNotes, restoreNote, restoreNotes } from './trash'
+import { buildWorkspaceZip, parseImportInputs, supportsFolderDirectoryInput } from './workspaceTransfer'
+import type { ParsedImportPayload } from './workspaceTransfer'
 import Changelog from './Changelog'
 import EditorPane from './EditorPane'
 import type { EditorPaneHandle } from './EditorPane'
@@ -26,6 +27,8 @@ import SketchModal from './SketchModal'
 import type { SketchSavePayload } from './SketchModal'
 import SyncModal from './SyncModal'
 import type { SyncMode } from './SyncModal'
+import ImportModal from './ImportModal'
+import type { ImportConfirmOptions } from './ImportModal'
 import MobileWorkspace from './MobileWorkspace'
 import { useIsMobile } from './useIsMobile'
 import { pickVaultDirectory, supportsLocalFolderVault, syncDirectoryVault } from './vaultSync'
@@ -82,13 +85,10 @@ import { fileToStoredImage, listAllImages, pruneUnusedImages, putImages } from '
 import {
   collectReferencedImageIds,
   dataUrlToBytes,
-  extractInlineDataImages,
   formatImageMarkdown,
   insertImageMarkdown,
   removeImageRef,
   rewriteImagesForInlineMarkdown,
-  rewriteImagesForZip,
-  rewriteZipAssetLinks,
 } from './noteImages'
 import type { MarkdownImageRef, StoredImage } from './noteImages'
 
@@ -233,6 +233,8 @@ function App() {
   const [bulkState, setBulkState] = useState<{ scope: string; active: boolean; ids: string[] }>({ scope: 'All notes', active: false, ids: [] })
   const [keybindHelp, setKeybindHelp] = useState(false)
   const [changelogOpen, setChangelogOpen] = useState(false)
+  const [pendingImport, setPendingImport] = useState<ParsedImportPayload | null>(null)
+  const folderImportSupported = useMemo(() => supportsFolderDirectoryInput(), [])
   const [syncModalOpen, setSyncModalOpen] = useState(false)
   const [syncMode, setSyncMode] = useState<SyncMode>('browser')
   const [vaultFolderName, setVaultFolderName] = useState<string | null>(null)
@@ -306,6 +308,7 @@ function App() {
 
   useEffect(() => {
     return registerAndroidBackHandler(() => {
+      if (pendingImport) { setPendingImport(null); return true }
       if (mobileUpdatePromptOpen) { setMobileUpdatePromptOpen(false); return true }
       if (sketchTarget) { setSketchTarget(null); return true }
       if (presentingState) { setPresentingState(null); return true }
@@ -317,7 +320,7 @@ function App() {
       if (changelogOpen) { setChangelogOpen(false); return true }
       return false
     })
-  }, [mobileUpdatePromptOpen, sketchTarget, presentingState, confirmation, renameTarget, newFolderOpen, syncModalOpen, keybindHelp, changelogOpen])
+  }, [pendingImport, mobileUpdatePromptOpen, sketchTarget, presentingState, confirmation, renameTarget, newFolderOpen, syncModalOpen, keybindHelp, changelogOpen])
 
   const runMobileUpdateCheck = useCallback(async (manual: boolean) => {
     if (manual) setMobileUpdateStatus({ state: 'checking' })
@@ -984,7 +987,7 @@ function App() {
 
   const globalKeyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
   globalKeyHandlerRef.current = (event: KeyboardEvent) => {
-    const anyModalOpen = Boolean(confirmation || keybindHelp || renameTarget || newFolderOpen || syncModalOpen || presentingState || sketchTarget)
+    const anyModalOpen = Boolean(confirmation || keybindHelp || renameTarget || newFolderOpen || syncModalOpen || presentingState || sketchTarget || pendingImport)
     if (changelogOpen && !anyModalOpen) {
       const codeKeys: Record<string, string> = { KeyR: 'r' }
       const nonAsciiLetter = !/^[a-z]$/i.test(event.key)
@@ -1261,6 +1264,7 @@ function App() {
       if (key === 'n') { event.preventDefault(); event.stopPropagation(); createNote(folderMenuOpen); setFolderMenuOpen(null); return }
       if (key === 'v') { event.preventDefault(); event.stopPropagation(); toggleFolderHidden(folderMenuOpen); setFolderMenuOpen(null); return }
       if (key === 'r') { event.preventDefault(); event.stopPropagation(); renameFolder(folderMenuOpen); setFolderMenuOpen(null); return }
+      if (key === 'e') { event.preventDefault(); event.stopPropagation(); exportFolderArchive(folderMenuOpen); setFolderMenuOpen(null); return }
       if (key === 'p') { event.preventDefault(); event.stopPropagation(); presentFolder(folderMenuOpen); setFolderMenuOpen(null); return }
       if (key === 'd') { event.preventDefault(); event.stopPropagation(); deleteFolder(folderMenuOpen); setFolderMenuOpen(null); return }
       return
@@ -2257,29 +2261,27 @@ function App() {
     })
   }
 
-  function downloadBackup(backup: Backup) {
-    const content = JSON.stringify(backup, null, 2)
-    saveDownloadedFile(`terminote-backup-${new Date().toISOString().slice(0, 10)}.json`, content, 'application/json')
-  }
-
-  function referencedImagesRecord(targetNotes: Note[]): Record<string, StoredImage> {
-    const ids = collectReferencedImageIds(targetNotes)
-    const record: Record<string, StoredImage> = {}
-    for (const id of ids) {
-      if (images[id]) record[id] = images[id]
-    }
-    return record
-  }
-
-  function exportNotes() {
-    const exportedImages = referencedImagesRecord(notes)
-    downloadBackup({
-      version: 1,
-      exportedAt: new Date().toISOString(),
+  function exportWorkspaceArchive(filenamePrefix = 'terminote-workspace') {
+    const data = buildWorkspaceZip({
       notes,
       folders,
-      ...(Object.keys(exportedImages).length ? { images: exportedImages } : {}),
+      hiddenFolders,
+      images,
+      preferences: { theme, font: fontPref, radiusPx },
     })
+    saveDownloadedFile(`${filenamePrefix}-${new Date().toISOString().slice(0, 10)}.zip`, data, 'application/zip')
+  }
+
+  function exportFolderArchive(folder: string) {
+    const data = buildWorkspaceZip({
+      notes,
+      folders,
+      hiddenFolders,
+      images,
+      scopeFolder: folder,
+    })
+    const safeName = safeFileSegment(folder.split('/').pop() || folder).toLowerCase()
+    saveDownloadedFile(`terminote-folder-${safeName}-${new Date().toISOString().slice(0, 10)}.zip`, data, 'application/zip')
   }
 
   function downloadTextFile(filename: string, content: string, type: string) {
@@ -2294,132 +2296,104 @@ function App() {
     downloadTextFile(`${safeFileSegment(note.title || 'Untitled note')}.md`, noteToMarkdown(selfContained), 'text/markdown;charset=utf-8')
   }
 
-  function exportMarkdownZip() {
-    const used = new Set<string>()
-    const files: Record<string, Uint8Array> = {}
-    for (const note of notes.filter((item) => item.deletedAt === undefined)) {
-      const folderSegments = note.folder ? note.folder.split('/').map(safeFileSegment) : []
-      const folderPath = folderSegments.join('/')
-      const basePath = folderPath ? `${folderPath}/${safeFileSegment(note.title || 'Untitled note')}.md` : `${safeFileSegment(note.title || 'Untitled note')}.md`
-      const path = uniqueArchivePath(basePath, used)
-      const rewritten = rewriteImagesForZip(note.body, folderSegments.length, images)
-      files[path] = strToU8(noteToMarkdown({ ...note, body: rewritten.body }))
-      for (const asset of rewritten.assets) {
-        if (!files[asset.path]) files[asset.path] = asset.bytes
-      }
-    }
-    const data = zipSync(files)
-    saveDownloadedFile(`terminote-markdown-${new Date().toISOString().slice(0, 10)}.zip`, data, 'application/zip')
-  }
-
-  async function importMarkdownFiles(event: ChangeEvent<HTMLInputElement>) {
+  async function handleUnifiedImportFiles(event: ChangeEvent<HTMLInputElement>) {
     const selectedFiles = [...(event.target.files ?? [])]
     event.target.value = ''
     if (!selectedFiles.length) return
     const defaultFolder = folders.includes(folderFilter) ? folderFilter : ''
     try {
-      const imported: Note[] = []
-      const importedImages: StoredImage[] = []
-      for (const file of selectedFiles) {
-        const lower = file.name.toLowerCase()
-        if (lower.endsWith('.md')) {
-          const parsed = markdownToNote(await file.text(), file.name, crypto.randomUUID(), defaultFolder)
-          const extracted = extractInlineDataImages(parsed.body, () => `img-${crypto.randomUUID()}`)
-          imported.push({ ...parsed, body: extracted.body })
-          importedImages.push(...extracted.images)
-        } else if (lower.endsWith('.zip')) {
-          const archive = unzipSync(new Uint8Array(await file.arrayBuffer()))
-          const assetMap = new Map<string, Uint8Array>()
-          for (const [entryPath, bytes] of Object.entries(archive)) {
-            if (!entryPath.toLowerCase().endsWith('.md') && bytes.length) {
-              assetMap.set(entryPath.replace(/\\/g, '/'), bytes)
-            }
-          }
-          for (const [entryPath, bytes] of Object.entries(archive)) {
-            if (!entryPath.toLowerCase().endsWith('.md')) continue
-            const normalizedPath = entryPath.replace(/\\/g, '/')
-            const parts = normalizedPath.split('/')
-            const filename = parts.pop() || 'Untitled.md'
-            const zipFolder = parts.length ? parts.join('/') : defaultFolder
-            const parsed = markdownToNote(strFromU8(bytes), filename, crypto.randomUUID(), zipFolder)
-            const zipLinked = rewriteZipAssetLinks(parsed.body, normalizedPath, assetMap, () => `img-${crypto.randomUUID()}`)
-            const extracted = extractInlineDataImages(zipLinked.body, () => `img-${crypto.randomUUID()}`)
-            imported.push({ ...parsed, body: extracted.body })
-            importedImages.push(...zipLinked.images, ...extracted.images)
-          }
-        }
-      }
-      if (!imported.length) throw new Error('Select one or more .md or .zip files.')
-      if (importedImages.length) {
-        await putImages(importedImages)
-        setImages((current) => {
-          const next = { ...current }
-          for (const img of importedImages) next[img.id] = img
-          return next
-        })
-      }
-      const ids = new Set(notes.map((note) => note.id))
-      const unique = imported.map((note) => {
-        if (ids.has(note.id)) note.id = crypto.randomUUID()
-        ids.add(note.id)
-        return note
-      })
-      setNotes((all) => [...unique, ...all])
-      setFolders((all) => normalizeFolderTree([...all, ...unique.flatMap((note) => note.folder ? expandFolderAncestors(note.folder) : [])]))
-      assignNoteToEditor(unique[0].id)
-      setFolderFilter(unique[0].folder || 'All notes')
+      const inputs = await Promise.all(
+        selectedFiles.map(async (file) => ({
+          name: file.name,
+          relativePath: file.webkitRelativePath || undefined,
+          bytes: new Uint8Array(await file.arrayBuffer()),
+        })),
+      )
+      const payload = parseImportInputs(inputs, { defaultFolder })
+      setPendingImport(payload)
     } catch (error) {
-      alert(`Could not import Markdown: ${error instanceof Error ? error.message : 'Invalid file.'}`)
+      alert(`Could not import data: ${error instanceof Error ? error.message : 'Invalid file.'}`)
     }
   }
 
-  function importNotes(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => {
-      try {
-        const backup: unknown = JSON.parse(String(reader.result))
-        const validated = validateBackup(backup)
-        if (!validated.ok) throw new Error(validated.error)
-        const choice = window.prompt('Import mode: type “merge” to add notes, “replace” to replace all notes, or Cancel to keep current data.', 'merge')
-        if (choice !== 'merge' && choice !== 'replace') return
-        const incomingImages = Object.values(validated.images)
-        if (choice === 'replace') {
-          const confirmed = window.confirm('Replace all current notes? A recovery backup will download first.')
-          if (!confirmed) return
-          const recoveryImages = referencedImagesRecord(notes)
-          downloadBackup({
-            version: 1,
-            exportedAt: new Date().toISOString(),
-            notes,
-            folders,
-            ...(Object.keys(recoveryImages).length ? { images: recoveryImages } : {}),
-          })
-          setNotes(validated.notes)
-          setFolders(normalizeFolderTree(validated.folders))
-          void putImages(incomingImages).then(() => {
-            setImages(validated.images)
-            syncPrunedImages(validated.notes)
-          })
-          if (validated.notes[0]?.id) assignNoteToEditor(validated.notes[0].id)
-          else setSelectedId('')
-        } else {
-          const merged = mergeNotes(notes, validated.notes)
-          setNotes(merged)
-          setFolders((current) => normalizeFolderTree([...current, ...validated.folders]))
-          if (incomingImages.length) {
-            void putImages(incomingImages)
-            setImages((current) => ({ ...current, ...validated.images }))
-          }
-          if (!selectedId && merged.length) assignNoteToEditor(merged[0].id)
-        }
-      } catch (error) {
-        alert(`Could not import backup: ${error instanceof Error ? error.message : 'Invalid backup file.'}`)
+  function confirmPendingImport({ mode, applyPreferences }: ImportConfirmOptions) {
+    if (!pendingImport) return
+    const payload = pendingImport
+    const incomingImages = Object.values(payload.images)
+
+    if (mode === 'replace') {
+      exportWorkspaceArchive('terminote-safety-backup')
+      const nextFolders = normalizeFolderTree(payload.folders)
+      setNotes(payload.notes)
+      setFolders(nextFolders)
+      setHiddenFolders(payload.hiddenFolders)
+      setExpandedFolders(nextFolders)
+      void putImages(incomingImages).then(() => {
+        setImages(payload.images)
+        syncPrunedImages(payload.notes)
+      })
+      const firstActive = payload.notes.find((item) => item.deletedAt === undefined)
+      if (firstActive) assignNoteToEditor(firstActive.id)
+      else setSelectedId('')
+      if (folderFilter !== 'All notes' && folderFilter !== 'Trash' && !nextFolders.includes(folderFilter)) {
+        setFolderFilter('All notes')
+      }
+    } else {
+      let nextNotes: Note[]
+      let firstImportedActive: Note | undefined
+      if (payload.preserveNoteIds) {
+        nextNotes = mergeNotes(notes, payload.notes)
+        const existingIds = new Set(notes.map((item) => item.id))
+        firstImportedActive = payload.notes.find((item) => item.deletedAt === undefined && !existingIds.has(item.id))
+          ?? payload.notes.find((item) => item.deletedAt === undefined)
+      } else {
+        const ids = new Set(notes.map((item) => item.id))
+        const unique = payload.notes.map((item) => {
+          const id = ids.has(item.id) ? crypto.randomUUID() : item.id
+          ids.add(id)
+          return id === item.id ? item : { ...item, id }
+        })
+        nextNotes = [...unique, ...notes]
+        firstImportedActive = unique.find((item) => item.deletedAt === undefined)
+      }
+      const nextFolders = normalizeFolderTree([
+        ...folders,
+        ...payload.folders.flatMap((folder) => expandFolderAncestors(folder)),
+      ])
+      setNotes(nextNotes)
+      setFolders(nextFolders)
+      setExpandedFolders((current) => [...new Set([...current, ...payload.folders])])
+      if (payload.hiddenFolders.length) {
+        setHiddenFolders((current) => [...new Set([...current, ...payload.hiddenFolders])])
+      }
+      if (incomingImages.length) {
+        void putImages(incomingImages)
+        setImages((current) => ({ ...current, ...payload.images }))
+      }
+      if (firstImportedActive) {
+        assignNoteToEditor(firstImportedActive.id)
+        setFolderFilter(firstImportedActive.folder || 'All notes')
+      } else if (payload.folders.length) {
+        setFolderFilter(payload.folders[0])
       }
     }
-    reader.readAsText(file)
-    event.target.value = ''
+
+    if (applyPreferences && payload.preferences) {
+      if (payload.preferences.theme) {
+        const matchedTheme = themes.find((item) => item.value === payload.preferences?.theme)
+        if (matchedTheme) setTheme(matchedTheme.value)
+      }
+      if (payload.preferences.font) {
+        setFontPref(payload.preferences.font)
+        setCustomFontInput(payload.preferences.font.kind === 'custom' ? payload.preferences.font.name : '')
+      }
+      if (typeof payload.preferences.radiusPx === 'number') {
+        setRadiusPx(payload.preferences.radiusPx)
+        setCustomRadiusInput(String(payload.preferences.radiusPx))
+      }
+    }
+
+    setPendingImport(null)
   }
 
   const nextSwapLeaf = paneLeaves.length > 1
@@ -2590,7 +2564,7 @@ function App() {
         <button data-nav-item="All notes" className={`nav-item ${folderFilter === 'All notes' ? 'selected' : ''}`} aria-label="All notes" onClick={() => { setVimMode('normal'); setFolderFilter('All notes'); setMobileNav(false) }}><span>{renderMnemonicLabel('all notes')}</span><b>{notes.filter((note) => note.deletedAt === undefined).length}</b></button>
         <button data-nav-item="Trash" className={`nav-item ${folderFilter === 'Trash' ? 'selected' : ''}`} aria-label="Trash" onClick={() => { setVimMode('normal'); setFolderFilter('Trash'); setMobileNav(false) }}><span>{renderMnemonicLabel('trash')}</span><b>{notes.filter((note) => note.deletedAt !== undefined).length}</b></button>
         <div className="sidebar-section"><div className="folder-heading"><span>FOLDERS</span><span className="folder-tools"><button className={`mini-button hidden-toggle ${showHidden ? 'active' : ''}`} data-tooltip={showHidden ? 'Hide hidden menus (Shift+U)' : 'Show hidden menus (Shift+U)'} onClick={() => setShowHidden((value) => !value)} aria-label={showHidden ? 'Hide hidden sidebar menus' : 'Show hidden sidebar menus'}>{renderMnemonicLabel('unhide')}</button><button className="mini-button" data-tooltip="Create folder (Shift+D / a)" onClick={() => addFolder()} aria-label="Add folder">{renderMnemonicLabel('dir')}</button></span></div>
-          {visibleFolders.map((folder) => { const parts = folder.split('/'); const depth = parts.length - 1; const hasChildren = folders.some((child) => child.startsWith(`${folder}/`)); const isExpanded = expandedFolders.includes(folder) || Boolean(query.trim() && visibleFolders.some((child) => child.startsWith(`${folder}/`))); return <div key={folder} className={`folder-row ${folderDropTarget?.name === folder ? `drop-${folderDropTarget.position}` : ''}`} style={{ '--folder-depth': depth } as CSSProperties}>{visibleFolders.some((child) => child.startsWith(`${folder}/`)) && <svg className="folder-tree-parent-stem" viewBox="0 0 18 36" aria-hidden="true"><path d="M 7 24 V 36" /></svg>}<button data-folder-name={folder} aria-expanded={hasChildren ? isExpanded : undefined} draggable onPointerDown={(event) => { if (event.pointerType !== 'mouse' && draggedNoteId) event.preventDefault() }} onDragStart={() => setDraggedFolder(folder)} onDragOver={(event) => { if (draggedPaneId) return; event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setFolderDropTarget({ name: folder, position }) }} onDragLeave={() => setFolderDropTarget(null)} onDrop={() => { if (draggedNoteId) moveNoteToFolder(draggedNoteId, folder); else reorderFolder(folder, folderDropTarget?.position) }} onDragEnd={() => { setDraggedFolder(null); setDraggedNoteId(null); setFolderDropTarget(null) }} className={`nav-item folder-depth-${folder.split('/').length - 1} ${folderFilter === folder ? 'selected' : ''}`} onClick={() => { setVimMode('normal'); setFolderFilter(folder); setMobileNav(false); if (hasChildren) toggleFolderExpanded(folder) }}><span className="folder-tree-gutter" aria-hidden="true">{Array.from({ length: depth }, (_, level) => { const last = level === depth - 1; const branch = last ? folder : parts.slice(0, level + 2).join('/'); const continues = hasFollowingFolderSibling(visibleFolders, branch); if (!last && !continues) return <span className="folder-tree-column empty" key={level} />; const path = last ? (continues ? 'M 7 0 V 36 M 7 18 H 18' : 'M 7 0 V 18 H 18') : 'M 7 0 V 36'; return <svg className="folder-tree-segment" key={level} viewBox="0 0 18 36"><path d={path} /></svg> })}</span><span className="folder-icon" aria-hidden="true"></span> <span className="folder-label">{highlightMatches(folder.split('/').pop() || folder, query)}</span><span className="tree-chevron" onClick={(event) => { event.stopPropagation(); if (hasChildren) toggleFolderExpanded(folder) }}>{hasChildren ? (isExpanded ? '⌄' : '›') : ''}</span><b>{notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length || ''}</b></button><div className="folder-actions"><button className="kebab-button" data-tooltip="Folder actions (m)" aria-label={`Open actions for ${folder}`} aria-expanded={folderMenuOpen === folder} onClick={(event) => { event.stopPropagation(); setFolderFilter(folder); setFolderMenuOpen((open) => open === folder ? null : folder) }}>{renderMnemonicLabel('menu')}</button>{folderMenuOpen === folder && <div className="action-menu folder-menu" role="menu" aria-label={`Folder actions for ${folder}`}><button role="menuitem" aria-label="Create sub-folder" onClick={() => { addFolder(folder); setFolderMenuOpen(null) }}><span>[create sub-folder]</span><kbd>s</kbd></button><button role="menuitem" aria-label="Create note here" onClick={() => { createNote(folder); setFolderMenuOpen(null) }}><span>[create note here]</span><kbd>n</kbd></button><button role="menuitem" aria-label={hiddenFolders.includes(folder) ? 'Show in sidebar' : 'Hide from sidebar'} onClick={() => { toggleFolderHidden(folder); setFolderMenuOpen(null) }}><span>{hiddenFolders.includes(folder) ? '[show in sidebar]' : '[hide from sidebar]'}</span><kbd>v</kbd></button><button role="menuitem" aria-label="Rename folder" onClick={() => { renameFolder(folder); setFolderMenuOpen(null) }}><span>[rename folder]</span><kbd>r</kbd></button><button role="menuitem" aria-label="Present folder" disabled={!notes.some((note) => note.deletedAt === undefined && (showHidden || !note.hidden) && note.folder === folder)} onClick={() => { presentFolder(folder); setFolderMenuOpen(null) }}><span>[present folder]</span><kbd>p</kbd></button><button role="menuitem" className="danger" aria-label="Delete folder" onClick={() => { deleteFolder(folder); setFolderMenuOpen(null) }}><span>[delete folder]</span><kbd>d</kbd></button></div>}</div></div>})}
+          {visibleFolders.map((folder) => { const parts = folder.split('/'); const depth = parts.length - 1; const hasChildren = folders.some((child) => child.startsWith(`${folder}/`)); const isExpanded = expandedFolders.includes(folder) || Boolean(query.trim() && visibleFolders.some((child) => child.startsWith(`${folder}/`))); return <div key={folder} className={`folder-row ${folderDropTarget?.name === folder ? `drop-${folderDropTarget.position}` : ''}`} style={{ '--folder-depth': depth } as CSSProperties}>{visibleFolders.some((child) => child.startsWith(`${folder}/`)) && <svg className="folder-tree-parent-stem" viewBox="0 0 18 36" aria-hidden="true"><path d="M 7 24 V 36" /></svg>}<button data-folder-name={folder} aria-expanded={hasChildren ? isExpanded : undefined} draggable onPointerDown={(event) => { if (event.pointerType !== 'mouse' && draggedNoteId) event.preventDefault() }} onDragStart={() => setDraggedFolder(folder)} onDragOver={(event) => { if (draggedPaneId) return; event.preventDefault(); const position = event.nativeEvent.offsetY < event.currentTarget.clientHeight / 2 ? 'before' : 'after'; setFolderDropTarget({ name: folder, position }) }} onDragLeave={() => setFolderDropTarget(null)} onDrop={() => { if (draggedNoteId) moveNoteToFolder(draggedNoteId, folder); else reorderFolder(folder, folderDropTarget?.position) }} onDragEnd={() => { setDraggedFolder(null); setDraggedNoteId(null); setFolderDropTarget(null) }} className={`nav-item folder-depth-${folder.split('/').length - 1} ${folderFilter === folder ? 'selected' : ''}`} onClick={() => { setVimMode('normal'); setFolderFilter(folder); setMobileNav(false); if (hasChildren) toggleFolderExpanded(folder) }}><span className="folder-tree-gutter" aria-hidden="true">{Array.from({ length: depth }, (_, level) => { const last = level === depth - 1; const branch = last ? folder : parts.slice(0, level + 2).join('/'); const continues = hasFollowingFolderSibling(visibleFolders, branch); if (!last && !continues) return <span className="folder-tree-column empty" key={level} />; const path = last ? (continues ? 'M 7 0 V 36 M 7 18 H 18' : 'M 7 0 V 18 H 18') : 'M 7 0 V 36'; return <svg className="folder-tree-segment" key={level} viewBox="0 0 18 36"><path d={path} /></svg> })}</span><span className="folder-icon" aria-hidden="true"></span> <span className="folder-label">{highlightMatches(folder.split('/').pop() || folder, query)}</span><span className="tree-chevron" onClick={(event) => { event.stopPropagation(); if (hasChildren) toggleFolderExpanded(folder) }}>{hasChildren ? (isExpanded ? '⌄' : '›') : ''}</span><b>{notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length || ''}</b></button><div className="folder-actions"><button className="kebab-button" data-tooltip="Folder actions (m)" aria-label={`Open actions for ${folder}`} aria-expanded={folderMenuOpen === folder} onClick={(event) => { event.stopPropagation(); setFolderFilter(folder); setFolderMenuOpen((open) => open === folder ? null : folder) }}>{renderMnemonicLabel('menu')}</button>{folderMenuOpen === folder && <div className="action-menu folder-menu" role="menu" aria-label={`Folder actions for ${folder}`}><button role="menuitem" aria-label="Create sub-folder" onClick={() => { addFolder(folder); setFolderMenuOpen(null) }}><span>[create sub-folder]</span><kbd>s</kbd></button><button role="menuitem" aria-label="Create note here" onClick={() => { createNote(folder); setFolderMenuOpen(null) }}><span>[create note here]</span><kbd>n</kbd></button><button role="menuitem" aria-label={hiddenFolders.includes(folder) ? 'Show in sidebar' : 'Hide from sidebar'} onClick={() => { toggleFolderHidden(folder); setFolderMenuOpen(null) }}><span>{hiddenFolders.includes(folder) ? '[show in sidebar]' : '[hide from sidebar]'}</span><kbd>v</kbd></button><button role="menuitem" aria-label="Rename folder" onClick={() => { renameFolder(folder); setFolderMenuOpen(null) }}><span>[rename folder]</span><kbd>r</kbd></button><button role="menuitem" aria-label="Export folder" onClick={() => { exportFolderArchive(folder); setFolderMenuOpen(null) }}><span>[export folder]</span><kbd>e</kbd></button><button role="menuitem" aria-label="Present folder" disabled={!notes.some((note) => note.deletedAt === undefined && (showHidden || !note.hidden) && note.folder === folder)} onClick={() => { presentFolder(folder); setFolderMenuOpen(null) }}><span>[present folder]</span><kbd>p</kbd></button><button role="menuitem" className="danger" aria-label="Delete folder" onClick={() => { deleteFolder(folder); setFolderMenuOpen(null) }}><span>[delete folder]</span><kbd>d</kbd></button></div>}</div></div>})}
           {!visibleFolders.length && (query.trim() ? <p className="empty-folders">No matching folders.</p> : <div className="empty-folders-cta"><p>No folders yet.</p><button type="button" className="primary-button" data-tooltip="Create folder (Shift+D / a)" aria-label="Add new folder" onClick={() => addFolder()}>[add new folder]</button></div>)}
         </div>
         <div className="sidebar-foot"><div className="mobile-sidebar-tools"><button type="button" className="mini-button" aria-label="Open sync and agent bridge" onClick={() => { setMobileNav(false); setSyncModalOpen(true) }}>[sync]</button><button type="button" className="mini-button" aria-label="Reset workspace layout" onClick={() => { handleResetLayout(); setMobileNav(false) }}>[reset layout]</button><button type="button" className="mini-button" aria-label="Open keyboard shortcuts" onClick={() => { setMobileNav(false); setKeybindHelp(true) }}>[shortcuts]</button></div><button className="changelog-link" data-tooltip={changelogOpen ? 'Back to notes (Shift+R / Esc)' : 'Release notes (Shift+R)'} aria-label={changelogOpen ? 'Back to notes' : 'Open changelog'} onClick={() => { setChangelogOpen((open) => !open); setMobileNav(false) }}><span>{changelogOpen ? renderMnemonicLabel('return') : renderMnemonicLabel('releases')}</span><span>v{APP_VERSION}</span></button><a className="repo-link" href={getApkDownloadPageUrl(import.meta.env.BASE_URL)} data-tooltip="Download Android APK & QR code" aria-label="Download Android APK"><span>[android apk]</span><span>download</span></a><a className="repo-link" href="https://github.com/syntaxboybe/terminote" target="_blank" rel="noopener noreferrer" data-tooltip="Open source on GitHub" aria-label="GitHub repository (open source)"><span>[github]</span><span>contribute</span></a><span className="copyright">© {new Date().getFullYear()} syntaxboybe</span></div>
@@ -2772,10 +2746,10 @@ function App() {
           onPresentFolder={presentFolder}
           onPresentFilteredNotes={presentFilteredNotes}
           onExportMarkdown={exportMarkdownNote}
-          onExportMarkdownZip={exportMarkdownZip}
-          onImportMarkdownFiles={importMarkdownFiles}
-          onExportJsonBackup={exportNotes}
-          onImportJsonBackup={importNotes}
+          onExportWorkspace={() => exportWorkspaceArchive()}
+          onExportFolder={exportFolderArchive}
+          onImportFiles={(event) => { void handleUnifiedImportFiles(event) }}
+          folderImportSupported={folderImportSupported}
           onAddImages={handleAddImages}
           onRemoveImageFromNote={handleRemoveImageFromNote}
           onOpenSketch={(noteId, options) => setSketchTarget({ noteId, ...options })}
@@ -2795,7 +2769,7 @@ function App() {
           <button className="text-button help-button" data-tooltip="Keyboard shortcuts (Shift+H)" aria-label="Keyboard shortcuts" onClick={() => setKeybindHelp(true)}>{renderMnemonicLabel('help')}</button>
           <div className={`theme-picker ${themeMenuOpen ? 'open' : ''}`}><button className="theme-trigger" data-tooltip="Choose theme & corner radius (Shift+P)" aria-label="Choose theme" aria-expanded={themeMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); if (!themeMenuOpen) setCustomRadiusInput(String(radiusPx)); setThemeMenuOpen((value) => !value) }}>{renderMnemonicLabel('palette')}</button>{themeMenuOpen && <div className="theme-menu"><div className="theme-menu-list" role="menu" aria-label="Choose theme">{themes.map((item, index) => <button key={item.value} className={theme === item.value ? 'selected' : ''} role="menuitem" aria-label={item.label} onClick={() => { setTheme(item.value); setThemeMenuOpen(false) }}><span>{`[${item.label.replace(' · ', ' ').toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div><div className="menu-separator" role="separator" /><div className="radius-picker" role="group" aria-label="Corner radius"><div className="radius-picker-head"><span>CORNER RADIUS</span><span>{radiusPx}px</span></div><div className="radius-presets">{RADIUS_PRESETS.map((preset) => <button key={preset.id} type="button" className={radiusPx === preset.px ? 'selected' : ''} aria-label={`Corner radius: ${preset.label} (${preset.px}px)`} aria-pressed={radiusPx === preset.px} onClick={() => { setRadiusPx(preset.px); setCustomRadiusInput(String(preset.px)) }}>{`[${preset.label} ${preset.px}px]`}</button>)}</div><form className="radius-custom-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const next = clampRadius(customRadiusInput); setRadiusPx(next); setCustomRadiusInput(String(next)) }}><input type="number" min={MIN_RADIUS} max={MAX_RADIUS} step={1} aria-label="Custom corner radius in pixels" placeholder="0-16 px" value={customRadiusInput} onChange={(event) => setCustomRadiusInput(event.target.value)} /><button type="submit" aria-label="Apply custom corner radius" className={!RADIUS_PRESETS.some((preset) => preset.px === radiusPx) ? 'selected' : ''}>[apply]</button></form></div></div>}</div>
           <div className={`font-picker ${fontMenuOpen ? 'open' : ''}`}><button className="font-trigger" data-tooltip="Choose font (Shift+O)" aria-label="Choose font" aria-expanded={fontMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); if (!fontMenuOpen) setCustomFontInput(fontPref.kind === 'custom' ? fontPref.name : ''); setFontMenuOpen(!fontMenuOpen) }}>{renderMnemonicLabel('font', 1)}</button>{fontMenuOpen && <div className="font-menu"><div className="font-menu-list" role="menu" aria-label="Choose font">{FONT_PRESETS.map((item, index) => <button key={item.id} className={fontPref.kind === 'preset' && fontPref.id === item.id ? 'selected' : ''} role="menuitem" aria-label={item.label} style={{ fontFamily: item.stack }} onClick={() => { setFontPref({ kind: 'preset', id: item.id }); setFontMenuOpen(false); document.querySelector<HTMLElement>('.font-trigger')?.focus() }}><span>{`[${item.label.toLowerCase()}]`}</span><kbd>{index + 1}</kbd></button>)}</div><div className="menu-separator" role="separator" /><form className="font-custom-form" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const safeName = sanitizeCustomFontName(customFontInput); if (!safeName) return; setFontPref({ kind: 'custom', name: safeName }); setCustomFontInput(safeName); setFontMenuOpen(false); document.querySelector<HTMLElement>('.font-trigger')?.focus() }}><input type="text" aria-label="Custom font family" placeholder="Custom font..." value={customFontInput} onChange={(event) => setCustomFontInput(event.target.value)} /><button type="submit" aria-label="Apply custom font" className={fontPref.kind === 'custom' ? 'selected' : ''}>[apply]</button></form></div>}</div>
-          <div className="backup-menu-wrap"><button className="kebab-button backup-menu-trigger" data-tooltip="Import and export (Shift+I)" aria-label="Import and export" aria-expanded={backupMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((open) => !open) }}>{renderMnemonicLabel('io')}</button>{backupMenuOpen && <div className="action-menu backup-menu" role="menu" aria-label="Import and export"><button role="menuitem" aria-label="Export Markdown ZIP" onClick={() => { exportMarkdownZip(); setBackupMenuOpen(false) }}><span>[export markdown zip]</span><kbd>1</kbd></button><label className="backup-import" role="menuitem" aria-label="Import Markdown files" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import markdown files]</span><kbd>2</kbd><input aria-label="Choose Markdown files" type="file" accept=".md,.zip,text/markdown,text/plain,application/zip" multiple onChange={(event) => { importMarkdownFiles(event); setBackupMenuOpen(false) }} /></label><div className="menu-separator" role="separator" /><button role="menuitem" aria-label="Export JSON backup" onClick={() => { exportNotes(); setBackupMenuOpen(false) }}><span>[export json backup]</span><kbd>3</kbd></button><label className="backup-import" role="menuitem" aria-label="Import JSON backup" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import json backup]</span><kbd>4</kbd><input aria-label="Choose JSON backup" type="file" accept="application/json" onChange={(event) => { importNotes(event); setBackupMenuOpen(false) }} /></label></div>}</div>
+          <div className="backup-menu-wrap"><button className="kebab-button backup-menu-trigger" data-tooltip="Import and export (Shift+I)" aria-label="Import and export" aria-expanded={backupMenuOpen} onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setPaneContextMenu(null); setBackupMenuOpen((open) => !open) }}>{renderMnemonicLabel('io')}</button>{backupMenuOpen && <div className="action-menu backup-menu" role="menu" aria-label="Import and export"><button role="menuitem" aria-label="Export all data" onClick={() => { exportWorkspaceArchive(); setBackupMenuOpen(false) }}><span>[export all data]</span><kbd>1</kbd></button><label className="backup-import" role="menuitem" aria-label="Import data" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import data]</span><kbd>2</kbd><input aria-label="Choose workspace backup or Markdown files" type="file" accept=".zip,.json,.md,application/zip,application/json,text/markdown,text/plain" multiple onChange={(event) => { void handleUnifiedImportFiles(event); setBackupMenuOpen(false) }} /></label>{folderImportSupported && <label className="backup-import" role="menuitem" aria-label="Import folder" tabIndex={0} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.currentTarget.querySelector('input')?.click() } }}><span>[import folder]</span><kbd>3</kbd><input aria-label="Choose folder to import" type="file" multiple {...({ webkitdirectory: '', directory: '' } as InputHTMLAttributes<HTMLInputElement>)} onChange={(event) => { void handleUnifiedImportFiles(event); setBackupMenuOpen(false) }} /></label>}</div>}</div>
           <button className={`text-button sync-button ${syncMode !== 'browser' ? 'active' : ''}`} data-tooltip="Sync & agent bridge (Shift+Y)" aria-label="Sync and agent bridge" onClick={() => { setWorkspaceMenuOpen(false); setThemeMenuOpen(false); setFontMenuOpen(false); setBackupMenuOpen(false); setPaneContextMenu(null); setSyncModalOpen(true) }}>{syncMode === 'folder' ? renderMnemonicLabel('sync: folder', 1) : syncMode === 'bridge' ? renderMnemonicLabel('sync: live', 1) : renderMnemonicLabel('sync', 1)}</button>
           <button className="primary-button" data-tooltip="New note (Shift+N)" aria-label="New note" onClick={() => createNote()}>{renderMnemonicLabel('new')}</button>
         </div>
@@ -2838,6 +2812,13 @@ function App() {
       {renameTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRenameTarget(null) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="rename-title">Rename folder</h2><p>{renameTarget.includes('/') ? `Choose a new name inside ${renameTarget.slice(0, renameTarget.lastIndexOf('/'))}.` : 'Choose a new name for this folder.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitRename() } if (event.key === 'Escape') setRenameTarget(null) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setRenameTarget(null)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label="Rename folder" onClick={submitRename}><span>[rename folder]</span><kbd>enter</kbd></button></div></section></div>}
       {keybindHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeybindHelp(false) }}><section className="keybind-modal" role="dialog" aria-modal="true" aria-labelledby="keybind-title" onKeyDown={(event) => { if (event.key === 'Escape') setKeybindHelp(false) }}><div className="modal-copy"><p className="modal-eyebrow">terminal workflow</p><h2 id="keybind-title">Keyboard shortcuts</h2><p>Shortcuts are case-insensitive. Press lowercase keys; Shift is not required. Normal mode controls panes, Insert mode lets you type.</p></div><div className="keybind-list"><span><kbd>Esc</kbd></span><span>Enter Normal mode</span><span><kbd>i</kbd> or <kbd>I</kbd> / click editor</span><span>Enter Insert mode</span><span><kbd>h</kbd> / <kbd>←</kbd> · <kbd>l</kbd> / <kbd>→</kbd></span><span>Focus previous / next pane or modal action</span><span><kbd>|</kbd> or <kbd>\</kbd> · <kbd>-</kbd></span><span>Split focused pane right / down</span><span><kbd>z</kbd> · <kbd>q</kbd></span><span>Zoom focused pane / close focused pane</span><span><kbd>w</kbd></span><span>Open / close pane actions menu</span><span><kbd>[</kbd> / <kbd>]</kbd> · <kbd>Shift ←</kbd> / <kbd>Shift →</kbd></span><span>Shrink / grow focused pane</span><span><kbd>&lt;</kbd> / <kbd>&gt;</kbd> · <kbd>{'{'}</kbd> / <kbd>{'}'}</kbd> · drag label</span><span>Swap/move focused pane left / right · up / down</span><span><kbd>=</kbd></span><span>Reset pane layout</span><span><kbd>j</kbd> / <kbd>↓</kbd> · <kbd>k</kbd> / <kbd>↑</kbd></span><span>Move down / up through notes, folders, or split panes</span><span><kbd>Enter</kbd> / <kbd>e</kbd></span><span>Edit selected note</span><span><kbd>p</kbd> or <kbd>P</kbd></span><span>Preview selected note</span><span><kbd>Shift V</kbd></span><span>Present current note as slides</span><span><kbd>Shift E</kbd></span><span>Present folder notes as slides (or Empty Trash in Trash)</span><span><kbd>Shift S</kbd></span><span>Focus note status (use ← / → to change)</span><span><kbd>n</kbd> or <kbd>N</kbd></span><span>New note</span><span><kbd>d</kbd> or <kbd>D</kbd></span><span>Delete selected note(s) or focused folder</span><span><kbd>x</kbd> / <kbd>Space</kbd></span><span>Toggle note in bulk selection (note list)</span><span><kbd>m</kbd></span><span>Open / close folder actions menu</span><span><kbd>a</kbd> / <kbd>s</kbd> / <kbd>r</kbd> / <kbd>v</kbd> / <kbd>.</kbd></span><span>Folder: new / sub-folder / rename / hide / toggle hidden</span><span><kbd>y</kbd> / <kbd>n</kbd></span><span>Confirm / cancel in confirmation dialog</span><span><kbd>/</kbd> or <kbd>Ctrl K</kbd></span><span>Focus search</span><span><kbd>Shift Y</kbd></span><span>Open Sync &amp; Agent Bridge (local vault + MCP)</span><span><kbd>Shift + highlighted letter</kbd></span><span>Trigger topbar, sidebar &amp; list buttons (F/M/W/H/P/O/I/Y/N/A/T/U/D/R/E/C/L/B)</span><span><kbd>?</kbd> or <kbd>Shift H</kbd></span><span>Show this help</span></div><div className="modal-actions"><button className="modal-confirm" aria-label="Close" onClick={() => setKeybindHelp(false)}><span>[close]</span><kbd>esc</kbd></button></div></section></div>}
       {newFolderOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setNewFolderOpen(false) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="new-folder-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="new-folder-title">{newFolderParent ? 'Create sub-folder' : 'Create folder'}</h2><p>{newFolderParent ? `New folder inside ${newFolderParent}.` : 'Give your new folder a clear name.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={newFolderValue} placeholder="e.g. Research" onChange={(event) => setNewFolderValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') submitNewFolder(); if (event.key === 'Escape') setNewFolderOpen(false) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setNewFolderOpen(false)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label={newFolderParent ? 'Create sub-folder' : 'Create folder'} onClick={submitNewFolder}><span>{newFolderParent ? '[create sub-folder]' : '[create folder]'}</span><kbd>enter</kbd></button></div></section></div>}
+      {pendingImport && (
+        <ImportModal
+          payload={pendingImport}
+          onCancel={() => setPendingImport(null)}
+          onConfirm={confirmPendingImport}
+        />
+      )}
       {syncModalOpen && (
         <SyncModal
           mode={syncMode}

@@ -20,8 +20,34 @@ describe('validateBackup', () => {
     expect(validateBackup(validBackup([note('same'), note('same')])).ok).toBe(false)
     expect(validateBackup(validBackup([note('one')], { folders: [null] })).ok).toBe(false)
   })
-  it('accepts valid backup and adds missing folders referenced by notes', () => {
-    expect(validateBackup(validBackup([note('one', { folder: 'Projects/Work' })]))).toMatchObject({ ok: true, folders: ['Inbox', 'Projects/Work'] })
+  it('accepts valid backup and expands ancestor folders referenced by notes', () => {
+    expect(validateBackup(validBackup([note('one', { folder: 'Projects/Work' })]))).toMatchObject({
+      ok: true,
+      folders: ['Inbox', 'Projects', 'Projects/Work'],
+      hiddenFolders: [],
+    })
+  })
+  it('preserves hiddenFolders and sanitizes portable workspace preferences', () => {
+    const res = validateBackup(validBackup([note('one')], {
+      folders: ['Inbox', 'Private/Deep', 'Empty'],
+      hiddenFolders: ['Private', 'NonExistent'],
+      preferences: {
+        theme: 'dracula',
+        font: { kind: 'preset', id: 'fira-code' },
+        radiusPx: 4,
+      },
+    }))
+    expect(res).toMatchObject({
+      ok: true,
+      folders: ['Inbox', 'Private', 'Private/Deep', 'Empty'],
+      hiddenFolders: ['Private'],
+      preferences: {
+        theme: 'dracula',
+        font: { kind: 'preset', id: 'fira-code' },
+        radiusPx: 4,
+      },
+    })
+    expect(validateBackup(validBackup([note('one')], { hiddenFolders: 'bad' })).ok).toBe(false)
   })
   it('keeps folders empty when backup has no folders and accepts unfiled notes', () => {
     expect(validateBackup(validBackup([], { folders: [] }))).toMatchObject({ ok: true, folders: [], images: {} })

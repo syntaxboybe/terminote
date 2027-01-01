@@ -158,15 +158,22 @@ public class MainActivity extends Activity {
 
                 String[] acceptTypes = fileChooserParams != null ? fileChooserParams.getAcceptTypes() : null;
                 if (acceptTypes != null && acceptTypes.length > 0) {
-                    boolean hasSpecific = false;
-                    for (String type : acceptTypes) {
-                        if (type != null && !type.trim().isEmpty()) {
-                            hasSpecific = true;
-                            break;
+                    java.util.ArrayList<String> validMimes = new java.util.ArrayList<>();
+                    boolean allowAny = false;
+                    for (String rawType : acceptTypes) {
+                        if (rawType == null) continue;
+                        for (String part : rawType.split(",")) {
+                            String trimmed = part.trim();
+                            if (trimmed.isEmpty()) continue;
+                            if ("*/*".equals(trimmed) || !trimmed.contains("/")) {
+                                allowAny = true;
+                            } else {
+                                validMimes.add(trimmed);
+                            }
                         }
                     }
-                    if (hasSpecific) {
-                        intent.putExtra(Intent.EXTRA_MIME_TYPES, acceptTypes);
+                    if (!allowAny && !validMimes.isEmpty()) {
+                        intent.putExtra(Intent.EXTRA_MIME_TYPES, validMimes.toArray(new String[0]));
                     }
                 }
                 if (fileChooserParams != null && fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ChangeEvent, CSSProperties, FormEvent } from 'react'
+import type { ChangeEvent, CSSProperties, FormEvent, InputHTMLAttributes } from 'react'
 import type { Note, NoteStatus } from './backup'
 import BrandLogo from './BrandLogo'
 import Changelog from './Changelog'
@@ -93,10 +93,10 @@ type MobileWorkspaceProps<T extends string> = {
   onPresentFolder: (folder: string) => void
   onPresentFilteredNotes: () => void
   onExportMarkdown: (note: Note) => void
-  onExportMarkdownZip: () => void
-  onImportMarkdownFiles: (event: ChangeEvent<HTMLInputElement>) => void
-  onExportJsonBackup: () => void
-  onImportJsonBackup: (event: ChangeEvent<HTMLInputElement>) => void
+  onExportWorkspace: () => void
+  onExportFolder: (folder: string) => void
+  onImportFiles: (event: ChangeEvent<HTMLInputElement>) => void
+  folderImportSupported: boolean
   onAddImages: (files: File[]) => Promise<{ added: StoredImage[]; errors: string[] }>
   onRemoveImageFromNote: (noteId: string, ref: MarkdownImageRef) => void
   onOpenSketch?: (noteId: string, options?: { editingImageId?: string; insertAt?: { start: number; end: number } }) => void
@@ -169,10 +169,10 @@ export default function MobileWorkspace<T extends string>({
   onPresentFolder,
   onPresentFilteredNotes,
   onExportMarkdown,
-  onExportMarkdownZip,
-  onImportMarkdownFiles,
-  onExportJsonBackup,
-  onImportJsonBackup,
+  onExportWorkspace,
+  onExportFolder,
+  onImportFiles,
+  folderImportSupported,
   onAddImages,
   onRemoveImageFromNote,
   onOpenSketch,
@@ -986,20 +986,19 @@ export default function MobileWorkspace<T extends string>({
                 <button type="button" aria-label="Close import and export" onClick={() => setSheet('none')}>[close]</button>
               </div>
               <div className="m-sheet-list">
-                <button type="button" onClick={() => { onExportMarkdownZip(); setSheet('none') }}>
-                  <span>[export markdown zip]</span>
+                <button type="button" onClick={() => { onExportWorkspace(); setSheet('none') }}>
+                  <span>[export all data]</span>
                 </button>
                 <label className="m-sheet-file">
-                  <span>[import markdown files]</span>
-                  <input type="file" accept=".md,.zip,text/markdown,text/plain,application/zip" multiple onChange={(e) => { onImportMarkdownFiles(e); setSheet('none') }} />
+                  <span>[import data]</span>
+                  <input type="file" accept=".zip,.json,.md,application/zip,application/json,text/markdown,text/plain" multiple onChange={(e) => { onImportFiles(e); setSheet('none') }} />
                 </label>
-                <button type="button" onClick={() => { onExportJsonBackup(); setSheet('none') }}>
-                  <span>[export json backup]</span>
-                </button>
-                <label className="m-sheet-file">
-                  <span>[import json backup]</span>
-                  <input type="file" accept="application/json" onChange={(e) => { onImportJsonBackup(e); setSheet('none') }} />
-                </label>
+                {folderImportSupported && (
+                  <label className="m-sheet-file">
+                    <span>[import folder]</span>
+                    <input type="file" multiple {...({ webkitdirectory: '', directory: '' } as InputHTMLAttributes<HTMLInputElement>)} onChange={(e) => { onImportFiles(e); setSheet('none') }} />
+                  </label>
+                )}
               </div>
             </section>
           )}
@@ -1049,6 +1048,9 @@ export default function MobileWorkspace<T extends string>({
                   setScreen({ kind: 'editor', noteId: newId, returnTab: 'folders', initialMode: 'edit' })
                 }}>
                   <span>[create note here]</span>
+                </button>
+                <button type="button" onClick={() => { onExportFolder(sheet.folder); setSheet('none') }}>
+                  <span>[export folder]</span>
                 </button>
                 <button
                   type="button"

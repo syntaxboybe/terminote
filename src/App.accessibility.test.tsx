@@ -50,7 +50,7 @@ describe('modal accessibility', () => {
     expect(screen.getByRole('textbox', { name: 'Tags, comma separated' })).toBeTruthy()
     expect(screen.getByRole('group', { name: 'Note status' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Import and export' }))
-    expect(screen.getByRole('menuitem', { name: 'Import Markdown files' }).getAttribute('tabindex')).toBe('0')
+    expect(screen.getByRole('menuitem', { name: 'Import data' }).getAttribute('tabindex')).toBe('0')
     const [separator] = screen.getAllByRole('separator', { name: /Resize panes horizontally/ })
     expect(separator.getAttribute('aria-valuenow')).toBe('18')
     fireEvent.keyDown(separator, { key: 'ArrowRight' })
@@ -404,17 +404,17 @@ describe('modal accessibility', () => {
     expect(document.querySelector('.app-shell')?.className).toContain('theme-dracula')
     expect((await axe.run(document.body)).violations).toEqual([])
 
-    // Open io menu with Shift+I: auto-focuses first item, arrows move through button + label items, Escape closes
+    // Open io menu with Shift+I: auto-focuses first item, arrows move through unified export/import items, Escape closes
     fireEvent.keyDown(document, { key: 'I', shiftKey: true })
     const ioMenu = document.querySelector<HTMLElement>('.backup-menu')!
     const ioItems = within(ioMenu).getAllByRole('menuitem')
-    expect(ioItems).toHaveLength(4)
+    expect(ioItems.length).toBeGreaterThanOrEqual(2)
+    expect(ioItems[0].textContent).toContain('[export all data]')
+    expect(ioItems[1].textContent).toContain('[import data]')
     await waitFor(() => expect(document.activeElement).toBe(ioItems[0]))
 
     fireEvent.keyDown(document, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(ioItems[1])
-    fireEvent.keyDown(document, { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(ioItems[2])
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(document.querySelector('.backup-menu')).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Import and export' }))

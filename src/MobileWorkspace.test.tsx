@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import axe from 'axe-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { buildWorkspaceZip } from './workspaceTransfer'
 
 const seedNotes = [
   {
@@ -193,5 +194,63 @@ describe('MobileWorkspace shell (<= 900px)', () => {
       )
     })
     expect(screen.getByText(/Downloading update package/i)).toBeTruthy()
+  })
+
+  it('supports unified mobile Import & Export (including empty folders & preferences) and per-folder [export folder]', async () => {
+    render(<App />)
+
+    // Verify [export folder] is available in mobile folder actions sheet
+    const nav = screen.getByRole('navigation', { name: 'Mobile navigation' })
+    fireEvent.click(within(nav).getByRole('button', { name: '[folders]' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Projects' }))
+    const folderSheet = screen.getByRole('dialog', { name: 'Folder actions for Projects' })
+    expect(within(folderSheet).getByRole('button', { name: '[export folder]' })).toBeTruthy()
+    fireEvent.click(within(folderSheet).getByRole('button', { name: 'Close folder actions' }))
+
+    // Open Settings -> Import & Export -> upload unified workspace .zip containing an empty folder + note + theme
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace settings' }))
+    const settingsSheet = screen.getByRole('dialog', { name: 'Workspace settings' })
+    fireEvent.click(within(settingsSheet).getByRole('button', { name: /import & export/i }))
+
+    const ioSheet = screen.getByRole('dialog', { name: 'Import and export' })
+    expect(within(ioSheet).getByRole('button', { name: '[export all data]' })).toBeTruthy()
+    const fileInput = ioSheet.querySelector<HTMLInputElement>('input[type="file"]')!
+
+    const zipBytes = buildWorkspaceZip({
+      notes: [
+        {
+          id: 'xfer-1',
+          title: 'Transferred from desktop',
+          body: 'Synced cleanly',
+          folder: 'Imported/Active',
+          tags: [],
+          status: 'active',
+          createdAt: 100,
+          updatedAt: 200,
+        },
+      ],
+      folders: ['Imported', 'Imported/Active', 'Imported/EmptySub'],
+      hiddenFolders: [],
+      images: {},
+      preferences: { theme: 'dracula', radiusPx: 4 },
+    })
+    const zipFile = new File([Uint8Array.from(zipBytes)], 'terminote-workspace-2027-01-01.zip', { type: 'application/zip' })
+    Object.defineProperty(zipFile, 'arrayBuffer', {
+      value: async () => Uint8Array.from(zipBytes).buffer,
+    })
+
+    fireEvent.change(fileInput, { target: { files: [zipFile] } })
+
+    const importDialog = await screen.findByRole('dialog', { name: /import workspace data/i })
+    expect(within(importDialog).getByText(/3 folders \(1 empty\)/i)).toBeTruthy()
+    fireEvent.click(within(importDialog).getByRole('checkbox', { name: /apply theme, font & corner radius/i }))
+    fireEvent.click(within(importDialog).getByRole('button', { name: '[merge data]' }))
+
+    // Empty subfolder & note are merged into workspace and theme applied
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /import workspace data/i })).toBeNull()
+    })
+    expect(document.querySelector('.app-shell')?.className).toContain('theme-dracula')
+    expect(JSON.parse(localStorage.getItem('terminote.folders.v1') || '[]')).toContain('Imported/EmptySub')
   })
 })

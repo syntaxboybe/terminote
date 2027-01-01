@@ -1,5 +1,9 @@
+import { expandFolderAncestors, normalizeFolderTree } from './folders'
+import { FONT_PRESETS, sanitizeCustomFontName } from './fonts'
+import type { FontPreference } from './fonts'
 import { isAllowedImageMimeType, isSafeRasterDataUrl, MAX_IMAGE_BYTES } from './noteImages'
 import type { StoredImage } from './noteImages'
+import { clampRadius } from './radius'
 import { sanitizeSketchDocument } from './sketch'
 
 export type NoteStatus = 'active' | 'in-progress' | 'done' | 'archived'
@@ -19,22 +23,56 @@ export type Note = {
   deletedAt?: number
 }
 
-export type Backup = { version: 1; exportedAt?: string; notes: Note[]; folders: string[]; images?: Record<string, StoredImage> }
+export type WorkspacePreferences = {
+  theme?: string
+  font?: FontPreference
+  radiusPx?: number
+}
+
+export type Backup = {
+  version: 1
+  exportedAt?: string
+  notes: Note[]
+  folders: string[]
+  hiddenFolders?: string[]
+  images?: Record<string, StoredImage>
+  preferences?: WorkspacePreferences
+}
 
 const noteStatuses: NoteStatus[] = ['active', 'in-progress', 'done', 'archived']
+
+export function sanitizeWorkspacePreferences(value: unknown): WorkspacePreferences | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const raw = value as Record<string, unknown>
+  const prefs: WorkspacePreferences = {}
+  if (typeof raw.theme === 'string' && /^[a-z0-9-]+$/.test(raw.theme.trim())) {
+    prefs.theme = raw.theme.trim()
+  }
+  if (raw.font && typeof raw.font === 'object' && !Array.isArray(raw.font)) {
+    const f = raw.font as { kind?: unknown; id?: unknown; name?: unknown }
+    if (f.kind === 'preset' && typeof f.id === 'string') {
+      const matched = FONT_PRESETS.find((preset) => preset.id === f.id)
+      if (matched) prefs.font = { kind: 'preset', id: matched.id }
+    } else if (f.kind === 'custom' && typeof f.name === 'string') {
+      const safeName = sanitizeCustomFontName(f.name)
+      if (safeName) prefs.font = { kind: 'custom', name: safeName }
+    }
+  }
+  if (typeof raw.radiusPx === 'number' && Number.isFinite(raw.radiusPx)) {
+    prefs.radiusPx = clampRadius(raw.radiusPx)
+  }
+  return Object.keys(prefs).length > 0 ? prefs : undefined
+}
 
 export function mergeNotes(current: Note[], incoming: Note[]): Note[] {
   const ids = new Set(current.map((note) => note.id))
   return [...current, ...incoming.filter((note) => !ids.has(note.id))]
 }
 
-export function validateBackup(value: unknown): { ok: true; notes: Note[]; folders: string[]; images: Record<string, StoredImage> } | { ok: false; error: string } {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, error: 'File must contain a backup object.' }
-  const backup = value as Record<string, unknown>
-  if (backup.version !== 1) return { ok: false, error: 'Unsupported or missing backup version. Expected version 1.' }
-  if (!Array.isArray(backup.notes)) return { ok: false, error: 'Backup “notes” must be an array.' }
+export function validateNotesList(rawNotes: unknown): { ok: true; notes: Note[] } | { ok: false; error: string } {
+  if (!Array.isArray(rawNotes)) return { ok: false, error: 'Backup “notes” must be an array.' }
   const ids = new Set<string>()
-  for (const [index, item] of backup.notes.entries()) {
+  for (const [index, item] of rawNotes.entries()) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return { ok: false, error: `Note ${index + 1} must be an object.` }
     const note = item as Record<string, unknown>
     if (typeof note.id !== 'string' || !note.id.trim()) return { ok: false, error: `Note ${index + 1} needs a non-empty string ID.` }
@@ -49,7 +87,26 @@ export function validateBackup(value: unknown): { ok: true; notes: Note[]; folde
     if (note.hidden !== undefined && typeof note.hidden !== 'boolean') return { ok: false, error: `Note “${note.id}” hidden must be boolean.` }
     if (note.deletedAt !== undefined && (typeof note.deletedAt !== 'number' || !Number.isFinite(note.deletedAt))) return { ok: false, error: `Note “${note.id}” deletedAt must be numeric.` }
   }
+  return { ok: true, notes: rawNotes as Note[] }
+}
+
+export function validateBackup(value: unknown): {
+  ok: true
+  notes: Note[]
+  folders: string[]
+  hiddenFolders: string[]
+  images: Record<string, StoredImage>
+  preferences?: WorkspacePreferences
+} | { ok: false; error: string } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, error: 'File must contain a backup object.' }
+  const backup = value as Record<string, unknown>
+  if (backup.version !== 1) return { ok: false, error: 'Unsupported or missing backup version. Expected version 1.' }
+  const notesResult = validateNotesList(backup.notes)
+  if (!notesResult.ok) return notesResult
   if (backup.folders !== undefined && (!Array.isArray(backup.folders) || !backup.folders.every((folder) => typeof folder === 'string' && folder.trim()))) return { ok: false, error: 'Backup “folders” must be an array of non-empty strings.' }
+  if (backup.hiddenFolders !== undefined && (!Array.isArray(backup.hiddenFolders) || !backup.hiddenFolders.every((folder) => typeof folder === 'string' && folder.trim()))) {
+    return { ok: false, error: 'Backup “hiddenFolders” must be an array of non-empty strings.' }
+  }
   const validatedImages: Record<string, StoredImage> = {}
   if (backup.images !== undefined) {
     if (!backup.images || typeof backup.images !== 'object' || Array.isArray(backup.images)) {
@@ -87,7 +144,23 @@ export function validateBackup(value: unknown): { ok: true; notes: Note[]; folde
       }
     }
   }
-  const folders = [...new Set((backup.folders as string[] | undefined) ?? [])]
-  for (const note of backup.notes as Note[]) if (note.folder.trim() && !folders.includes(note.folder)) folders.push(note.folder)
-  return { ok: true, notes: backup.notes as Note[], folders, images: validatedImages }
+  const rawFolders = (backup.folders as string[] | undefined) ?? []
+  const expanded: string[] = []
+  for (const folder of rawFolders) expanded.push(...expandFolderAncestors(folder))
+  for (const note of notesResult.notes) {
+    if (note.folder.trim()) expanded.push(...expandFolderAncestors(note.folder))
+  }
+  const folders = normalizeFolderTree(expanded)
+  const folderSet = new Set(folders)
+  const rawHidden = (backup.hiddenFolders as string[] | undefined) ?? []
+  const hiddenFolders = [...new Set(rawHidden.map((item) => item.trim()).filter((item) => folderSet.has(item)))]
+  const preferences = sanitizeWorkspacePreferences(backup.preferences)
+  return {
+    ok: true,
+    notes: notesResult.notes,
+    folders,
+    hiddenFolders,
+    images: validatedImages,
+    ...(preferences ? { preferences } : {}),
+  }
 }
