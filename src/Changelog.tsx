@@ -19,7 +19,21 @@ export default function Changelog({ version }: ChangelogProps) {
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">
-          <h2>v{version} <span>Beta 7</span></h2>
+          <h2>v{version} <span>Beta 8</span></h2>
+          <time dateTime="2027-01-01">January 1, 2027</time>
+        </div>
+        <p>January 1, 2027 beta of Terminote: dedicated single-pane mobile shell with bottom navigation, fullscreen mobile editor &amp; Markdown quick-insert toolbar, interactive Preview checkboxes &amp; code [copy], pinned notes, tabbed mobile Kanban board, and zero-clone npx terminote-mcp sync.</p>
+        <ul>
+          <li>Added a dedicated single-pane mobile workspace (&lt;= 900px) with a 5-item thumb-zone bottom bar ([notes], [folders], [new], [tags], [trash]), PINNED + RECENT cards with 1-line excerpts, dedicated Folders &amp; Tags tabs, and a flat shadowless [settings] bottom sheet (desktop split-panes remain untouched).</li>
+          <li>Added fullscreen MobileEditorView with [← back], [pin]/[unpin], [present], [edit] | [preview] tabs, auto-growing 16px editor body (fixing 2-line mobile cropping), interactive-widget=resizes-content, and a sticky bottom Markdown quick-insert bar ([h2], [bold], [list], [task], [code], [done]).</li>
+          <li>Added tappable task checkboxes and fenced code block [copy] buttons in Markdown Preview on both mobile and desktop, plus note pinning (pinned frontmatter &amp; MCP tool support).</li>
+          <li>Added a tabbed horizontal-peek mobile Kanban board ([active], [doing], [done], [archive]) with touch-friendly status move buttons.</li>
+          <li>Published zero-dependency terminote-mcp on npm (npx -y terminote-mcp &amp; npx -y terminote-mcp bridge) so AI agent sync works with zero repo clone, updated the in-app [sync] helper guide, and fixed bridge sync loops &amp; deleted-note/folder persistence.</li>
+        </ul>
+      </article>
+      <article className="changelog-release">
+        <div className="changelog-release-heading">
+          <h2>v0.1.0-beta.7 <span>Beta 7</span></h2>
           <time dateTime="2026-12-27">December 27, 2026</time>
         </div>
         <p>December 27 beta of Terminote: hybrid local Markdown vault &amp; AI agent MCP bridge (Antigravity, Claude Code, Codex CLI), keyboard &amp; mouse drag-to-swap pane reordering, flat shadowless popups, dynamic theme-aware brand logo &amp; favicon, rich clipboard paste adaptation, left-aligned scrollable slides with 2D overview navigation, and a full mobile responsiveness overhaul.</p>

@@ -2,6 +2,25 @@
 
 Notable changes to Terminote are documented here. Versions follow Semantic Versioning prerelease conventions.
 
+## [0.1.0-beta.8] - 2027-01-01
+
+January 1, 2027 public beta release introducing a dedicated single-pane mobile shell (`<= 900px`) with thumb-zone bottom navigation, fullscreen mobile editor with Markdown quick-insert toolbar, interactive Preview checkboxes & code block `[copy]`, note pinning (`PINNED` section + frontmatter/MCP support), tabbed horizontal-peek mobile Kanban board, flat shadowless sheets, and zero-clone `npx -y terminote-mcp` agent sync.
+
+### Added
+- **Dedicated mobile workspace shell (`<= 900px`, `MobileWorkspace`):** replaces stacked mobile panes with single-pane master-detail navigation and a fixed 5-item bottom tab bar (`[notes]`, `[folders]`, `[new]`, `[tags]`, `[trash]` with `>= 44px` touch targets and `safe-area-inset-bottom`) while leaving the desktop (`> 900px`) split-pane workspace untouched.
+- **Fullscreen mobile editor & Markdown quick-insert toolbar (`MobileEditorView`):** tapping a note opens a dedicated fullscreen view (`[← back]`, `[pin]`/`[unpin]`, `[present]`, `[more]`) with `[edit] | [preview]` tabs, auto-growing `16px` body textarea (eliminating 2-line mobile cropping), `interactive-widget=resizes-content`, and a sticky bottom Markdown bar (`[h2]`, `[bold]`, `[list]`, `[task]`, `[code]`, `[done]`).
+- **Interactive Preview checkboxes & fenced code `[copy]`:** task list checkboxes in Markdown Preview now toggle `- [ ]` / `- [x]` directly in note content (with subtle checked strikethrough), and fenced code blocks include a header strip with language label and `[copy]` button on both mobile and desktop.
+- **Note pinning (`pinned?: boolean`) & 1-line mobile card excerpts:** pin notes into a `PINNED` section above `RECENT` on mobile, with full persistence in `localStorage`, JSON backups, Markdown frontmatter, local folder sync, and MCP vault tools (`create_note` / `update_note`).
+- **Tabbed mobile Kanban board & Tags tab (`MobileBoardView`):** horizontal-peek status columns (`[active]`, `[doing]`, `[done]`, `[archive]`) with touch-friendly `[→ next]` status moves, plus dedicated `Folders` and `Tags` tabs and a flat shadowless `[settings]` bottom sheet (`[sync & agent bridge]`, `[import & export]`, `[palette]`, `[font]`, `[show hidden]`, `[release notes]`).
+- **Zero-clone `terminote-mcp` npm CLI (`packages/terminote-mcp`):** published zero-dependency `npx -y terminote-mcp` (MCP stdio server) and `npx -y terminote-mcp bridge` (localhost SSE bridge) with updated in-app `[sync]` helper snippets and README documentation.
+
+### Changed
+- **Flat shadowless UI across all 7 themes:** removed drop shadows globally from popup modals, action menus, theme & font pickers, floating tooltips, and mobile sheets/drawers while respecting dynamic `var(--radius)` (squared `0px` default).
+- **Pane reordering shortcuts & drag-to-swap:** added Normal-mode `< / >` and `{ / }` directional pane swap shortcuts, `[move pane left]` / `[move pane right]` in `[workspace]`, and mouse drag-to-swap on pane frame labels (`[folders]`, `[notes]`, `[editor]`, `[preview]`) preserving pane widths.
+
+### Fixed
+- **Bridge sync loops & deleted-note resurrection:** persisted synced notes to `localStorage` immediately in `applySyncedState`, skipped no-op `.terminote-folders.json` rewrites & SSE self-echoes, advanced `updatedAt` on trash/restore/folder mutations, and tracked deleted folders across sync.
+
 ## [0.1.0-beta.7] - 2026-12-27
 
 December 27 public beta release introducing a dynamic theme-aware brand logo & favicon, rich clipboard paste adaptation (checklists, nested lists, links, dividers) with enhanced Markdown Preview/Slides rendering, scrollable long slides in present view, and a comprehensive mobile responsiveness overhaul with Playwright mobile regression coverage.
