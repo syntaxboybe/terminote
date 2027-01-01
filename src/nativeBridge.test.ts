@@ -2,12 +2,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   bytesToBase64,
+  canInstallNativeApkUpdate,
   getApkDownloadPageUrl,
   GITHUB_PAGES_DOWNLOAD_URL,
   isAndroidApp,
   registerAndroidBackHandler,
   saveDownloadedFile,
   syncNativeThemeColors,
+  triggerNativeApkUpdate,
 } from './nativeBridge'
 
 afterEach(() => {
@@ -60,5 +62,31 @@ describe('nativeBridge', () => {
     offInner()
     offOuter()
     expect(window.__terminoteHandleBack).toBeUndefined()
+  })
+
+  it('preserves window.TerminoteNative as `this` receiver for Android WebView GinJavaBridge methods', () => {
+    const calls: string[] = []
+    const bridge = {
+      saveFile(this: unknown, filename: string) {
+        if (this !== bridge) throw new TypeError('Illegal invocation')
+        calls.push(`save:${filename}`)
+        return true
+      },
+      installApkUpdate(this: unknown, apkUrl: string, sha256: string) {
+        if (this !== bridge) throw new TypeError('Illegal invocation')
+        calls.push(`install:${apkUrl}:${sha256}`)
+        return true
+      },
+    }
+    window.TerminoteNative = bridge
+
+    expect(canInstallNativeApkUpdate()).toBe(true)
+    expect(triggerNativeApkUpdate('https://syntaxboybe.github.io/terminote/terminote-android.apk', 'abc123')).toBe(true)
+    saveDownloadedFile('note.md', '# Hi', 'text/markdown')
+
+    expect(calls).toEqual([
+      'install:https://syntaxboybe.github.io/terminote/terminote-android.apk:abc123',
+      'save:note.md',
+    ])
   })
 })

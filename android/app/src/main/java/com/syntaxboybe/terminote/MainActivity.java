@@ -459,6 +459,7 @@ public class MainActivity extends Activity {
             Uri contentUri = ApkUpdateProvider.getUpdateUri();
             Intent installIntent = new Intent(Intent.ACTION_VIEW);
             installIntent.setDataAndType(contentUri, ApkUpdateProvider.APK_MIME);
+            installIntent.setClipData(ClipData.newRawUri("Terminote update", contentUri));
             installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             notifyUpdateStatus("installing", "");
             startActivity(installIntent);

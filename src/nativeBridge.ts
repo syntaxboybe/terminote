@@ -42,10 +42,10 @@ export function bytesToBase64(bytes: Uint8Array): string {
 }
 
 export function saveDownloadedFile(filename: string, content: string | Uint8Array, mimeType: string): void {
-  const nativeSave = typeof window !== 'undefined' ? window.TerminoteNative?.saveFile : undefined
-  if (typeof nativeSave === 'function') {
+  const nativeBridge = typeof window !== 'undefined' ? window.TerminoteNative : undefined
+  if (nativeBridge && typeof nativeBridge.saveFile === 'function') {
     const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content
-    nativeSave(filename, mimeType, bytesToBase64(bytes))
+    nativeBridge.saveFile(filename, mimeType, bytesToBase64(bytes))
     return
   }
 
@@ -76,10 +76,10 @@ export function canInstallNativeApkUpdate(): boolean {
 
 export function triggerNativeApkUpdate(apkUrl: string, expectedSha256 = ''): boolean {
   if (typeof window === 'undefined') return false
-  const installer = window.TerminoteNative?.installApkUpdate
-  if (typeof installer === 'function') {
+  const nativeBridge = window.TerminoteNative
+  if (nativeBridge && typeof nativeBridge.installApkUpdate === 'function') {
     try {
-      return Boolean(installer(apkUrl, expectedSha256))
+      return Boolean(nativeBridge.installApkUpdate(apkUrl, expectedSha256))
     } catch {
       return false
     }
