@@ -14,8 +14,8 @@ const THEME_KEY = 'terminote.theme.v1'
 
 function hydrateVisualPreferences() {
   try {
-    const savedTheme = localStorage.getItem(THEME_KEY) || 'terminal'
-    const themeId: ThemeId = savedTheme in THEME_LOGO_COLORS ? (savedTheme as ThemeId) : 'terminal'
+    const savedTheme = localStorage.getItem(THEME_KEY) || 'catppuccin-mocha'
+    const themeId: ThemeId = savedTheme in THEME_LOGO_COLORS ? (savedTheme as ThemeId) : 'catppuccin-mocha'
     document.documentElement.classList.add(`theme-${themeId}`)
     document.documentElement.dataset.theme = themeId
     syncThemeFavicon(themeId)
@@ -25,9 +25,9 @@ function hydrateVisualPreferences() {
 
     applyRadius(loadRadius(localStorage))
   } catch {
-    document.documentElement.classList.add('theme-terminal')
-    document.documentElement.dataset.theme = 'terminal'
-    syncThemeFavicon('terminal')
+    document.documentElement.classList.add('theme-catppuccin-mocha')
+    document.documentElement.dataset.theme = 'catppuccin-mocha'
+    syncThemeFavicon('catppuccin-mocha')
   }
 }
 

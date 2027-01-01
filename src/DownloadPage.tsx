@@ -21,14 +21,14 @@ const DOWNLOAD_THEMES: ReadonlyArray<{ value: ThemeId; label: string }> = [
 ]
 
 function parseThemeId(raw: string | null | undefined): ThemeId {
-  return raw && raw in THEME_LOGO_COLORS ? (raw as ThemeId) : 'terminal'
+  return raw && raw in THEME_LOGO_COLORS ? (raw as ThemeId) : 'catppuccin-mocha'
 }
 
 function readStoredTheme(): ThemeId {
   try {
     return parseThemeId(localStorage.getItem(THEME_KEY))
   } catch {
-    return 'terminal'
+    return 'catppuccin-mocha'
   }
 }
 

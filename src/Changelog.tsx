@@ -32,6 +32,7 @@ export default function Changelog({ version }: ChangelogProps) {
           <li>Added an offline-first installable Android APK (com.syntaxboybe.terminote, Android 7.0+) with native Back navigation, file picker, Downloads export bridge, and theme-synced system bars, plus a dedicated /download.html page with a pure-SVG scannable QR code ([direct apk] / [download page]), SHA-256 checksum, and GitHub Releases publishing.</li>
           <li>Added a built-in zero-dependency Sketchpad ([draw]) inside desktop and mobile editors with pen, highlighter, line, arrow, rectangle, text, vector stroke eraser, theme-aware swatches, undo/redo, dot grid, and re-editable vector strokes saved alongside 2x PNGs ([edit] in Preview &amp; image strip).</li>
           <li>Added in-app mobile update confirmation ([later] / [update now], persistent topbar [update] badge, and [check for updates] in [settings]) for both Mobile PWA and the Android APK, with native SHA-256 verified in-app APK download and Android Update installer handoff.</li>
+          <li>Set Catppuccin Mocha as the default palette across web, /download.html, PWA manifest, and Android launch splash/system bars (preserving existing saved theme preferences).</li>
           <li>Published zero-dependency terminote-mcp on npm (npx -y terminote-mcp &amp; npx -y terminote-mcp bridge) so AI agent sync works with zero repo clone, updated the in-app [sync] helper guide, and fixed bridge sync loops &amp; deleted-note/folder persistence.</li>
         </ul>
       </article>

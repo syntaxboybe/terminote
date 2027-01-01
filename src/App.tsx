@@ -115,7 +115,7 @@ const themes: { value: Theme; label: string }[] = [
 
 function loadTheme(): Theme {
   const saved = localStorage.getItem(THEME_KEY) as Theme | null
-  return themes.some((theme) => theme.value === saved) ? saved as Theme : 'terminal'
+  return themes.some((theme) => theme.value === saved) ? saved as Theme : 'catppuccin-mocha'
 }
 
 const starterNotes: Note[] = []

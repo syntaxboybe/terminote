@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Terminote" parent="@android:style/Theme.DeviceDefault.NoActionBar">
-        <item name="android:windowBackground">#090d0b</item>
-        <item name="android:statusBarColor">#090d0b</item>
-        <item name="android:navigationBarColor">#090d0b</item>
+        <item name="android:windowBackground">#11111b</item>
+        <item name="android:statusBarColor">#11111b</item>
+        <item name="android:navigationBarColor">#11111b</item>
     </style>
 </resources>

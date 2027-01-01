@@ -62,10 +62,10 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         rootContainer = new FrameLayout(this);
-        rootContainer.setBackgroundColor(Color.parseColor("#090d0b"));
+        rootContainer.setBackgroundColor(Color.parseColor("#11111b"));
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#090d0b"));
+        webView.setBackgroundColor(Color.parseColor("#11111b"));
         rootContainer.addView(
                 webView,
                 new FrameLayout.LayoutParams(
@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             getWindow().setDecorFitsSystemWindows(false);
         }
-        applySystemBarColors("#090d0b", false);
+        applySystemBarColors("#11111b", false);
 
         rootContainer.setOnApplyWindowInsetsListener((view, windowInsets) -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -337,7 +337,7 @@ public class MainActivity extends Activity {
         try {
             color = Color.parseColor(bgHex);
         } catch (IllegalArgumentException ignored) {
-            color = Color.parseColor("#090d0b");
+            color = Color.parseColor("#11111b");
         }
         Window window = getWindow();
         if (window == null) return;

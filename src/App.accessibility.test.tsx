@@ -369,21 +369,21 @@ describe('modal accessibility', () => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
     render(<App />)
 
-    // Open palette menu with Shift+P: auto-focuses current theme, arrows navigate, Enter selects
+    // Open palette menu with Shift+P: auto-focuses current default theme (Catppuccin Mocha), arrows navigate, Enter selects
     fireEvent.keyDown(document, { key: 'P', shiftKey: true })
     const themeMenu = document.querySelector<HTMLElement>('.theme-menu')!
     const themeItems = within(themeMenu).getAllByRole('menuitem')
     expect(themeItems).toHaveLength(7)
-    await waitFor(() => expect(document.activeElement).toBe(themeItems[0]))
+    await waitFor(() => expect(document.activeElement).toBe(themeItems[1]))
 
     fireEvent.keyDown(document, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(themeItems[2])
+    fireEvent.keyDown(document, { key: 'ArrowUp' })
     expect(document.activeElement).toBe(themeItems[1])
     fireEvent.keyDown(document, { key: 'ArrowUp' })
-    expect(document.activeElement).toBe(themeItems[0])
-    fireEvent.keyDown(document, { key: 'ArrowDown' })
     fireEvent.keyDown(document, { key: 'Enter' })
     expect(document.querySelector('.theme-menu')).toBeNull()
-    expect(document.querySelector('.app-shell')?.className).toContain('theme-catppuccin-mocha')
+    expect(document.querySelector('.app-shell')?.className).toContain('theme-terminal')
 
     // Reopen palette and press '3' shortcut directly -> Catppuccin Latte
     fireEvent.keyDown(document, { key: 'P', shiftKey: true })
@@ -694,8 +694,8 @@ describe('modal accessibility', () => {
     expect(radiusGroup).toBeTruthy()
     expect((await axe.run(document.body)).violations).toEqual([])
 
-    // Arrow keys navigate from theme items into corner radius presets, Left/Right step presets, Enter applies
-    for (let step = 0; step < 7; step += 1) {
+    // Arrow keys navigate from default theme item (index 1 of 7) into corner radius presets, Left/Right step presets, Enter applies
+    for (let step = 0; step < 6; step += 1) {
       fireEvent.keyDown(document, { key: 'ArrowDown' })
     }
     const squareBtn = screen.getByRole('button', { name: 'Corner radius: square (0px)' })

@@ -28,12 +28,12 @@ describe('theme-aware brand logo & favicon', () => {
     expect(markup).toContain('var(--green)')
     expect(markup).toContain('var(--black)')
 
-    // Initial Terminal theme updates favicon SVG data URL and theme-color meta
+    // Initial Catppuccin Mocha theme updates favicon SVG data URL and theme-color meta
     const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
     const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     expect(iconLink?.type).toBe('image/svg+xml')
-    expect(decodeURIComponent(iconLink?.href ?? '')).toContain(THEME_LOGO_COLORS.terminal.accent)
-    expect(themeColorMeta?.content).toBe(THEME_LOGO_COLORS.terminal.bg)
+    expect(decodeURIComponent(iconLink?.href ?? '')).toContain(THEME_LOGO_COLORS['catppuccin-mocha'].accent)
+    expect(themeColorMeta?.content).toBe(THEME_LOGO_COLORS['catppuccin-mocha'].bg)
 
     // Switch to Nord (6) -> favicon and theme-color update to Nord palette
     fireEvent.keyDown(document, { key: 'P', shiftKey: true })
