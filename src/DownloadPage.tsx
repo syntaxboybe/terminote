@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { DEFAULT_RELEASE_METADATA, extractSha256FromRelease, formatApkSize, PAGES_APK_URL } from './apkRelease'
-import type { ApkReleaseMetadata, GitHubReleaseResponse } from './apkRelease'
+import {
+  aggregateApkDownloads,
+  APK_STATS_STORAGE_KEY,
+  DEFAULT_RELEASE_METADATA,
+  extractSha256FromRelease,
+  findLatestApkRelease,
+  formatApkSize,
+  formatDownloadCount,
+  GITHUB_RELEASES_API,
+  isTrackableGitHubAssetUrl,
+  PAGES_APK_URL,
+} from './apkRelease'
+import type { ApkDownloadStats, ApkReleaseMetadata, GitHubReleaseResponse } from './apkRelease'
 import BrandLogo from './BrandLogo'
 import { syncThemeFavicon, THEME_LOGO_COLORS } from './brandLogoTheme'
 import type { ThemeId } from './brandLogoTheme'
@@ -8,7 +19,6 @@ import { GITHUB_APK_LATEST_URL, GITHUB_PAGES_DOWNLOAD_URL } from './nativeBridge
 import { buildQrPathData, encodeQrMatrix } from './qr'
 
 const THEME_KEY = 'terminote.theme.v1'
-const GITHUB_LATEST_RELEASE_API = 'https://api.github.com/repos/syntaxboybe/terminote/releases/latest'
 
 const DOWNLOAD_THEMES: ReadonlyArray<{ value: ThemeId; label: string }> = [
   { value: 'terminal', label: 'Terminal' },
@@ -29,6 +39,58 @@ function readStoredTheme(): ThemeId {
     return parseThemeId(localStorage.getItem(THEME_KEY))
   } catch {
     return 'catppuccin-mocha'
+  }
+}
+
+function readStoredDownloadStats(): ApkDownloadStats | null {
+  try {
+    const raw = localStorage.getItem(APK_STATS_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<ApkDownloadStats>
+    if (
+      typeof parsed.totalDownloads !== 'number' ||
+      !Number.isFinite(parsed.totalDownloads) ||
+      typeof parsed.latestVersion !== 'string' ||
+      typeof parsed.latestDownloads !== 'number' ||
+      !Array.isArray(parsed.breakdown)
+    ) {
+      return null
+    }
+    return {
+      totalDownloads: Math.max(0, Math.floor(parsed.totalDownloads)),
+      latestVersion: parsed.latestVersion,
+      latestDownloads: Math.max(0, Math.floor(parsed.latestDownloads)),
+      releasesWithApk: typeof parsed.releasesWithApk === 'number' ? parsed.releasesWithApk : parsed.breakdown.length,
+      breakdown: parsed.breakdown,
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeStoredDownloadStats(stats: ApkDownloadStats) {
+  try {
+    localStorage.setItem(APK_STATS_STORAGE_KEY, JSON.stringify(stats))
+  } catch {
+    // Ignore storage write errors.
+  }
+}
+
+function incrementDownloadStats(stats: ApkDownloadStats, activeVersion: string): ApkDownloadStats {
+  const matchedLatest = stats.latestVersion === activeVersion
+  const nextBreakdown = stats.breakdown.map((entry, idx) => {
+    if (entry.version === activeVersion || (idx === 0 && matchedLatest)) {
+      return { ...entry, downloads: entry.downloads + 1 }
+    }
+    return entry
+  })
+  return {
+    ...stats,
+    totalDownloads: stats.totalDownloads + 1,
+    latestDownloads: matchedLatest ? stats.latestDownloads + 1 : stats.latestDownloads,
+    breakdown: nextBreakdown,
+    updatedAt: Date.now(),
   }
 }
 
@@ -60,9 +122,12 @@ export default function DownloadPage({
     ...DEFAULT_RELEASE_METADATA,
     ...initialMetadata,
   }))
+  const [downloadStats, setDownloadStats] = useState<ApkDownloadStats | null>(() => readStoredDownloadStats())
+  const [breakdownOpen, setBreakdownOpen] = useState(false)
   const [qrMode, setQrMode] = useState<'page' | 'apk'>('page')
   const [copiedField, setCopiedField] = useState<'sha256' | 'url' | null>(null)
   const paletteWrapRef = useRef<HTMLDivElement>(null)
+  const trackedDownloadRef = useRef(false)
 
   useEffect(() => {
     applyRootThemeClass(theme)
@@ -142,15 +207,24 @@ export default function DownloadPage({
       }
 
       try {
-        const ghRes = await fetch(GITHUB_LATEST_RELEASE_API, {
+        const ghRes = await fetch(GITHUB_RELEASES_API, {
           headers: { Accept: 'application/vnd.github+json' },
         })
         if (!ghRes.ok) return
-        const gh = (await ghRes.json()) as GitHubReleaseResponse
-        const apkAsset = gh.assets?.find((item) => item.name === 'terminote-android.apk')
-          ?? gh.assets?.find((item) => item.name?.endsWith('.apk'))
-        if (!apkAsset?.browser_download_url || cancelled) return
+        const payload = (await ghRes.json()) as GitHubReleaseResponse | GitHubReleaseResponse[]
+        const releases = Array.isArray(payload) ? payload : [payload]
+        if (cancelled) return
 
+        const stats = aggregateApkDownloads(releases)
+        if (stats.releasesWithApk > 0) {
+          setDownloadStats(stats)
+          writeStoredDownloadStats(stats)
+        }
+
+        const latest = findLatestApkRelease(releases)
+        if (!latest?.asset.browser_download_url) return
+
+        const { release: gh, asset: apkAsset } = latest
         const sha256 = extractSha256FromRelease(apkAsset, gh.body)
         const version = gh.tag_name ? gh.tag_name.replace(/^v/i, '') : undefined
         setRelease((curr) => ({
@@ -164,7 +238,7 @@ export default function DownloadPage({
           publishedAt: gh.published_at ? gh.published_at.slice(0, 10) : curr.publishedAt,
         }))
       } catch {
-        // Offline or API rate-limited — baked metadata remains active.
+        // Offline or API rate-limited — baked metadata and cached stats remain active.
       }
     }
 
@@ -213,7 +287,51 @@ export default function DownloadPage({
     }
   }
 
+  function recordOptimisticDownload() {
+    setDownloadStats((curr) => {
+      if (!curr) return curr
+      const next = incrementDownloadStats(curr, release.version)
+      writeStoredDownloadStats(next)
+      return next
+    })
+  }
+
+  function handlePrimaryDownloadClick() {
+    if (trackedDownloadRef.current) return
+    trackedDownloadRef.current = true
+    recordOptimisticDownload()
+    if (
+      typeof fetch === 'function' &&
+      isTrackableGitHubAssetUrl(release.mirrorUrl) &&
+      release.mirrorUrl !== release.apkUrl
+    ) {
+      try {
+        void fetch(release.mirrorUrl, {
+          mode: 'no-cors',
+          keepalive: true,
+          cache: 'no-store',
+        }).catch(() => undefined)
+      } catch {
+        // Ignore network errors — primary Pages download proceeds unaffected.
+      }
+    }
+  }
+
+  function handleMirrorDownloadClick() {
+    if (trackedDownloadRef.current) return
+    trackedDownloadRef.current = true
+    recordOptimisticDownload()
+  }
+
   const webAppHref = import.meta.env.BASE_URL || './'
+  const downloadsSummary = useMemo(() => {
+    if (!downloadStats) return '—'
+    const totalLabel = `${formatDownloadCount(downloadStats.totalDownloads)} total`
+    if (downloadStats.releasesWithApk > 1) {
+      return `${totalLabel} · ${formatDownloadCount(downloadStats.latestDownloads)} on v${downloadStats.latestVersion}`
+    }
+    return totalLabel
+  }, [downloadStats])
 
   return (
     <div className={`dl-page theme-${theme}`}>
@@ -274,6 +392,11 @@ export default function DownloadPage({
               <span className="dl-badge dl-badge-accent">ANDROID APK</span>
               <span className="dl-badge">{`v${release.version}`}</span>
               <span className="dl-badge">100% OFFLINE</span>
+              {downloadStats && (
+                <span className="dl-badge dl-badge-accent">
+                  {`${formatDownloadCount(downloadStats.totalDownloads)} ${downloadStats.totalDownloads === 1 ? 'DOWNLOAD' : 'DOWNLOADS'}`}
+                </span>
+              )}
             </div>
 
             <h1 id="dl-title">Terminote for Android</h1>
@@ -287,6 +410,7 @@ export default function DownloadPage({
                 className="dl-primary-btn"
                 href={release.apkUrl}
                 download={release.fileName}
+                onClick={handlePrimaryDownloadClick}
               >
                 {`[download apk · v${release.version}]`}
               </a>
@@ -295,6 +419,7 @@ export default function DownloadPage({
                 href={release.mirrorUrl || release.releaseUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={handleMirrorDownloadClick}
               >
                 [github mirror]
               </a>
@@ -325,7 +450,44 @@ export default function DownloadPage({
                 <dt>Size</dt>
                 <dd>{formatApkSize(release.sizeBytes)}</dd>
               </div>
+              <div className="dl-meta-span">
+                <dt>Downloads</dt>
+                <dd className="dl-downloads-cell">
+                  <span>{downloadsSummary}</span>
+                  {downloadStats && downloadStats.breakdown.length > 1 && (
+                    <button
+                      type="button"
+                      className="dl-copy-btn"
+                      aria-expanded={breakdownOpen}
+                      aria-controls="dl-version-breakdown"
+                      onClick={() => setBreakdownOpen((open) => !open)}
+                    >
+                      {breakdownOpen ? '[hide versions]' : '[by version]'}
+                    </button>
+                  )}
+                </dd>
+              </div>
             </dl>
+
+            {downloadStats && breakdownOpen && downloadStats.breakdown.length > 1 && (
+              <div id="dl-version-breakdown" className="dl-breakdown" aria-label="APK downloads by release version">
+                <div className="dl-checksum-head">
+                  <span>DOWNLOADS BY VERSION</span>
+                  <span>{`${downloadStats.releasesWithApk} RELEASES`}</span>
+                </div>
+                <ul className="dl-breakdown-list">
+                  {downloadStats.breakdown.map((item) => (
+                    <li key={item.tag} className="dl-breakdown-row">
+                      <a href={item.releaseUrl} target="_blank" rel="noopener noreferrer">
+                        {item.tag}
+                      </a>
+                      <span className="dl-breakdown-date">{item.publishedAt || '—'}</span>
+                      <strong className="dl-breakdown-count">{formatDownloadCount(item.downloads)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {release.sha256 && (
               <div className="dl-checksum">

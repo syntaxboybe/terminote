@@ -128,4 +128,52 @@ describe('mobileUpdate', () => {
     expect(isUpdateDismissed('apk:0.1.0-beta.9:123')).toBe(true)
     expect(isUpdateDismissed('apk:0.1.0-beta.10:456')).toBe(false)
   })
+
+  it('prefers trusted GitHub Release mirrorUrl for in-app updates so downloads are counted, falling back to Pages apkUrl', async () => {
+    const mirrorUrl = 'https://github.com/syntaxboybe/terminote/releases/download/v0.1.0-beta.10/terminote-android.apk'
+    const pagesUrl = 'https://syntaxboybe.github.io/terminote/terminote-android.apk'
+    const sha = 'b'.repeat(64)
+
+    const withMirror = await checkForApkUpdate({
+      currentVersion: '0.1.0-beta.9',
+      currentBuildId: '20270101170821',
+      fetchImpl: vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            version: '0.1.0-beta.10',
+            buildId: '20270102120000',
+            apkUrl: pagesUrl,
+            mirrorUrl,
+            sha256: sha,
+          }),
+          { status: 200 },
+        ),
+      ),
+    })
+    expect(withMirror.ok).toBe(true)
+    if (withMirror.ok) {
+      expect(withMirror.update?.apkUrl).toBe(mirrorUrl)
+    }
+
+    const untrustedMirror = await checkForApkUpdate({
+      currentVersion: '0.1.0-beta.9',
+      currentBuildId: '20270101170821',
+      fetchImpl: vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            version: '0.1.0-beta.10',
+            buildId: '20270102120000',
+            apkUrl: pagesUrl,
+            mirrorUrl: 'https://evil.example.com/terminote-android.apk',
+            sha256: sha,
+          }),
+          { status: 200 },
+        ),
+      ),
+    })
+    expect(untrustedMirror.ok).toBe(true)
+    if (untrustedMirror.ok) {
+      expect(untrustedMirror.update?.apkUrl).toBe(pagesUrl)
+    }
+  })
 })

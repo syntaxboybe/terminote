@@ -84,10 +84,10 @@ function parseManifestPayload(
   if (typeof raw.version !== 'string' || !raw.version.trim()) {
     return { ok: false, reason: 'invalid', detail: 'Manifest missing version.' }
   }
-  const candidateUrl = typeof raw.apkUrl === 'string' && isTrustedApkUrl(raw.apkUrl)
-    ? raw.apkUrl
-    : typeof raw.mirrorUrl === 'string' && isTrustedApkUrl(raw.mirrorUrl)
-      ? raw.mirrorUrl
+  const candidateUrl = typeof raw.mirrorUrl === 'string' && isTrustedApkUrl(raw.mirrorUrl)
+    ? raw.mirrorUrl
+    : typeof raw.apkUrl === 'string' && isTrustedApkUrl(raw.apkUrl)
+      ? raw.apkUrl
       : ''
   if (!candidateUrl) {
     return { ok: false, reason: 'invalid', detail: 'Manifest missing trusted APK URL.' }

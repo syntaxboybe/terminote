@@ -22,6 +22,9 @@
     <a href="https://syntaxboybe.github.io/terminote/download.html">
       <img src="https://img.shields.io/badge/Android-APK%20%2B%20QR-9be28f.svg" alt="Download Android APK" />
     </a>
+    <a href="https://github.com/syntaxboybe/terminote/releases">
+      <img src="https://img.shields.io/github/downloads/syntaxboybe/terminote/total?label=APK%20downloads&color=9be28f" alt="Android APK Downloads" />
+    </a>
     <a href="LICENSE">
       <img src="https://img.shields.io/badge/license-MIT-5b9b5d.svg" alt="MIT License" />
     </a>

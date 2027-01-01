@@ -25,6 +25,7 @@
     "version:sync": "node scripts/sync-version.mjs",
     "version:check": "node scripts/sync-version.mjs --check",
     "apk:build": "node scripts/build-apk.mjs",
+    "apk:stats": "node scripts/apk-stats.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

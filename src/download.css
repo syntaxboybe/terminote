@@ -246,6 +246,75 @@
   overflow-wrap: anywhere;
 }
 
+.dl-meta-span {
+  grid-column: 1 / -1;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.dl-downloads-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dl-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.dl-breakdown-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.dl-breakdown-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+}
+
+.dl-breakdown-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.dl-breakdown-row a {
+  color: var(--green);
+  text-decoration: none;
+}
+
+.dl-breakdown-row a:hover,
+.dl-breakdown-row a:focus-visible {
+  text-decoration: underline;
+}
+
+.dl-breakdown-date {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.dl-breakdown-count {
+  min-width: 32px;
+  text-align: right;
+  color: var(--text);
+  font-weight: 700;
+}
+
 .dl-checksum {
   display: flex;
   flex-direction: column;
