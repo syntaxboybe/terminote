@@ -3,6 +3,8 @@ import type { ChangeEvent, ClipboardEvent, DragEvent, MouseEvent as ReactMouseEv
 import type { Note, NoteStatus } from './backup'
 import { copyImageToClipboard } from './imageStore'
 import { renderMarkdown } from './markdown'
+import { findDuplicateNoteTitle, makeUniqueNoteTitle } from './uniqueness'
+import { applyPreviewFindHighlights, clearPreviewFindHighlights, findTextMatches } from './search'
 import { convertClipboardToTable, hasMarkdownTable } from './markdownTables'
 import type { TableStyle } from './markdownTables'
 import { convertClipboardToMarkdown } from './clipboardMarkdown'
@@ -26,6 +28,7 @@ export type EditorPaneHandle = {
 type EditorPaneProps = {
   paneId: string
   note: Note | undefined
+  notes?: Note[]
   images: Record<string, StoredImage>
   isFocused: boolean
   saveState: 'saved' | 'saving' | 'error'
@@ -53,6 +56,7 @@ type EditorPaneProps = {
 export default function EditorPane({
   paneId,
   note,
+  notes,
   images,
   isFocused,
   saveState,
@@ -95,6 +99,7 @@ export default function EditorPane({
   const statusStepperRef = useRef<HTMLDivElement>(null)
   const bodyInputRef = useRef<HTMLTextAreaElement>(null)
   const bodyHighlightRef = useRef<HTMLDivElement>(null)
+  const previewRef = useRef<HTMLElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const noteTableStylesRef = useRef<Record<string, TableStyle>>({})
 
@@ -108,9 +113,10 @@ export default function EditorPane({
 
   const contentMatches = useMemo(() => {
     if (!note || !contentQuery) return []
-    const escaped = contentQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return [...note.body.matchAll(new RegExp(escaped, 'gi'))]
+    return findTextMatches(note.body, contentQuery)
   }, [note, contentQuery])
+  const [previewMatchCount, setPreviewMatchCount] = useState(0)
+  const effectiveMatchCount = showPreview ? previewMatchCount : contentMatches.length
 
   const imageRefs = useMemo(() => (note ? extractImageRefs(note.body) : []), [note])
   const hasTables = useMemo(() => (note ? hasMarkdownTable(note.body) : false), [note])
@@ -295,11 +301,22 @@ export default function EditorPane({
   }
 
   useEffect(() => {
-    if (!contentSearchOpen || !contentQuery || !note) return
-    const index = note.body.toLocaleLowerCase().indexOf(contentQuery.toLocaleLowerCase())
-    if (index < 0 || !bodyInputRef.current) return
-    bodyInputRef.current.setSelectionRange(index, index + contentQuery.length)
-  }, [contentSearchOpen, contentQuery, note])
+    if (!showPreview) return
+    const previewEl = previewRef.current
+    if (!previewEl) return
+    const count = contentSearchOpen && contentQuery
+      ? applyPreviewFindHighlights(previewEl, contentQuery, contentMatchIndex)
+      : (clearPreviewFindHighlights(previewEl), 0)
+    setPreviewMatchCount(count)
+    return () => clearPreviewFindHighlights(previewEl)
+  }, [showPreview, contentSearchOpen, contentQuery, contentMatchIndex, note?.body, note?.id])
+
+  useEffect(() => {
+    if (!contentSearchOpen || !contentQuery || !note || showPreview) return
+    const first = contentMatches[0]
+    if (!first || !bodyInputRef.current) return
+    bodyInputRef.current.setSelectionRange(first.start, first.end)
+  }, [contentSearchOpen, contentQuery, note, showPreview, contentMatches])
 
   useEffect(() => {
     noteTableStylesRef.current = noteTableStyles
@@ -353,11 +370,18 @@ export default function EditorPane({
   }
 
   function jumpToContentMatch(direction = 1) {
-    if (!note || !contentMatches.length || !bodyInputRef.current) return
+    if (!note) return
+    if (showPreview) {
+      if (!previewMatchCount) return
+      const nextIndex = (contentMatchIndex + direction + previewMatchCount) % previewMatchCount
+      setMatchState({ key: matchKey, index: nextIndex })
+      return
+    }
+    if (!contentMatches.length || !bodyInputRef.current) return
     const nextIndex = (contentMatchIndex + direction + contentMatches.length) % contentMatches.length
-    const start = contentMatches[nextIndex].index ?? 0
-    bodyInputRef.current.setSelectionRange(start, start + contentQuery.length)
-    const line = note.body.slice(0, start).split('\n').length
+    const match = contentMatches[nextIndex]
+    bodyInputRef.current.setSelectionRange(match.start, match.end)
+    const line = note.body.slice(0, match.start).split('\n').length
     bodyInputRef.current.scrollTop = Math.max(0, (line - 3) * 13 * 1.8)
     setMatchState({ key: matchKey, index: nextIndex })
     onEnterNormalMode()
@@ -400,7 +424,7 @@ export default function EditorPane({
                     }}
                   />
                   <span className="match-count">
-                    {contentMatches.length ? `${contentMatchIndex + 1}/${contentMatches.length}` : '0/0'}
+                    {effectiveMatchCount ? `${(contentMatchIndex % effectiveMatchCount) + 1}/${effectiveMatchCount}` : '0/0'}
                   </span>
                   <button className="find-nav-button" onClick={() => jumpToContentMatch(-1)} aria-label="Previous match">[prev]</button>
                   <button className="find-nav-button" onClick={() => jumpToContentMatch(1)} aria-label="Next match">[next]</button>
@@ -491,14 +515,40 @@ export default function EditorPane({
               )}
             </div>
           </div>
-          <input
-            className="title-input"
-            aria-label="Note title"
-            onFocus={onEnterInsertMode}
-            value={note.title}
-            onChange={(event) => onUpdateNote(note.id, { title: event.target.value })}
-            placeholder="Untitled note"
-          />
+          {(() => {
+            const duplicateNote = notes ? findDuplicateNoteTitle(notes, note.title, note.folder, note.id) : null
+            const suggestedTitle = duplicateNote && notes ? makeUniqueNoteTitle(notes, note.title, note.folder, note.id) : null
+            return (
+              <>
+                <input
+                  className={`title-input ${duplicateNote ? 'is-duplicate' : ''}`.trim()}
+                  aria-label="Note title"
+                  aria-invalid={duplicateNote ? 'true' : undefined}
+                  onFocus={onEnterInsertMode}
+                  onBlur={() => {
+                    if (suggestedTitle && suggestedTitle !== note.title) {
+                      onUpdateNote(note.id, { title: suggestedTitle })
+                    }
+                  }}
+                  value={note.title}
+                  onChange={(event) => onUpdateNote(note.id, { title: event.target.value })}
+                  placeholder="Untitled note"
+                />
+                {duplicateNote && suggestedTitle && (
+                  <div className="title-dup-banner" role="alert">
+                    <span>Duplicate title in this folder.</span>
+                    <button
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => onUpdateNote(note.id, { title: suggestedTitle })}
+                    >
+                      {`[use "${suggestedTitle}"]`}
+                    </button>
+                  </div>
+                )}
+              </>
+            )
+          })()}
           <div className="tag-row">
             <span>Tags</span>
             <input
@@ -543,7 +593,7 @@ export default function EditorPane({
             </div>
           </div>
           {showPreview ? (
-            <article className="markdown-preview">
+            <article ref={previewRef} className="markdown-preview">
               {renderMarkdown(note.body, {
                 images,
                 onCopyImage: (src, alt, key) => { void handleCopyImage(src, alt, key) },

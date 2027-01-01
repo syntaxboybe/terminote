@@ -131,10 +131,18 @@ describe('folder tree operations', () => {
       }
     }
 
-    // Rejects self/descendant/same-parent/collision without mutating inputs
+    // Rejects self/descendant/same-parent/collision (including case-insensitive) without mutating inputs
     expect(moveFolderTree(folders, notes, [], 'Work', 'Work')).toEqual({ ok: false, reason: 'descendant' })
     expect(moveFolderTree(folders, notes, [], 'Work', 'Work/Sub')).toEqual({ ok: false, reason: 'descendant' })
     expect(moveFolderTree(folders, notes, [], 'Work', '')).toEqual({ ok: false, reason: 'same-parent' })
-    expect(moveFolderTree(['Projects', 'Projects/Work', 'Work'], notes, [], 'Work', 'Projects')).toEqual({ ok: false, reason: 'collision' })
+    expect(moveFolderTree(['Projects', 'Projects/work', 'Work'], notes, [], 'Work', 'Projects')).toEqual({ ok: false, reason: 'collision' })
+
+    // Rename detects case-insensitive sibling collision but allows casing-only rename of self
+    expect(renameFolderTree(['Work', 'Personal'], notes, 'Work', 'personal').ok).toBe(false)
+    const caseSelf = renameFolderTree(['Work', 'Work/Sub', 'Personal'], notes, 'Work', 'WORK')
+    expect(caseSelf.ok).toBe(true)
+    if (caseSelf.ok) {
+      expect(caseSelf.folders).toEqual(['Personal', 'WORK', 'WORK/Sub'])
+    }
   })
 })

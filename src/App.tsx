@@ -10,6 +10,8 @@ import type { Note, NoteStatus } from './backup'
 import { persistNotes } from './persistence'
 import { mergeConcurrentNotes } from './sync'
 import { deleteFolderTree, expandFolderAncestors, hasFollowingFolderSibling, isFolderOrDescendant, moveFolderTree, normalizeFolderTree, renameFolderTree, reorderFolderTree } from './folders'
+import { findDuplicateFolder, makeUniqueNoteTitle } from './uniqueness'
+import { findHighlightRanges, matchesFolderSearch, matchesNoteSearch, scoreNoteSearch } from './search'
 import { shouldHandleGlobalShortcut } from './shortcuts'
 import { noteToMarkdown, safeFileSegment } from './markdownFiles'
 import { moveNotesToTrash, moveNoteToTrash, permanentlyDeleteNote, permanentlyDeleteNotes, restoreNote, restoreNotes } from './trash'
@@ -167,12 +169,17 @@ function renderMnemonicLabel(label: string, mnemonicIndex = 0) {
 }
 
 function highlightMatches(text: string, query: string): ReactNode {
-  const terms = query.trim().split(/\s+/).filter(Boolean).map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  if (!terms.length) return text
-  const pattern = terms.join('|')
-  const parts = text.split(new RegExp(`(${pattern})`, 'gi'))
-  const matcher = new RegExp(`^(?:${pattern})$`, 'i')
-  return parts.map((part, index) => matcher.test(part) ? <mark key={`${part}-${index}`}>{part}</mark> : part)
+  const ranges = findHighlightRanges(text, query)
+  if (!ranges.length) return text
+  const parts: ReactNode[] = []
+  let cursor = 0
+  for (const range of ranges) {
+    if (range.start > cursor) parts.push(text.slice(cursor, range.start))
+    parts.push(<mark key={`${range.start}-${range.end}`}>{text.slice(range.start, range.end)}</mark>)
+    cursor = range.end
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor))
+  return parts
 }
 
 function App() {
@@ -825,14 +832,14 @@ function App() {
   const hasSidebarPane = hasPaneKind(paneTree, 'sidebar')
   const hasListPane = hasPaneKind(paneTree, 'list')
   const visibleFolders = useMemo(() => {
-    const needle = query.toLowerCase().trim()
+    const hasQuery = Boolean(query.trim())
     const allowed = normalizeFolderTree(folders).filter(
       (folder) => showHidden || !hiddenFolders.some((hidden) => isFolderOrDescendant(folder, hidden)),
     )
-    if (needle) {
+    if (hasQuery) {
       const matched = new Set<string>()
       for (const folder of allowed) {
-        if (folder.toLowerCase().includes(needle)) {
+        if (matchesFolderSearch(folder, query)) {
           matched.add(folder)
           const parts = folder.split('/')
           for (let index = 1; index < parts.length; index += 1) {
@@ -848,13 +855,24 @@ function App() {
     })
   }, [folders, showHidden, hiddenFolders, expandedFolders, query])
   const filteredNotes = useMemo(() => {
-    const needle = query.toLowerCase().trim()
-    return [...notes]
+    const hasQuery = Boolean(query.trim())
+    const list = [...notes]
       .filter((note) => folderFilter === 'Trash' ? note.deletedAt !== undefined : note.deletedAt === undefined)
       .filter((note) => showHidden || !note.hidden)
-      .filter((note) => folderFilter === 'All notes' || folderFilter === 'Trash' || note.folder === folderFilter)
-      .filter((note) => !needle || [note.title, note.body, note.folder, note.tags.join(' ')].join(' ').toLowerCase().includes(needle))
-      .sort((a, b) => (b.order ?? b.updatedAt) - (a.order ?? a.updatedAt))
+      .filter((note) => {
+        if (folderFilter === 'All notes' || folderFilter === 'Trash') return true
+        // When searching globally, match notes across all active folders
+        if (hasQuery) return true
+        return note.folder === folderFilter
+      })
+      .filter((note) => !hasQuery || matchesNoteSearch(note, query))
+    if (hasQuery) {
+      return list.sort((a, b) => {
+        const scoreDiff = scoreNoteSearch(b, query) - scoreNoteSearch(a, query)
+        return scoreDiff !== 0 ? scoreDiff : (b.order ?? b.updatedAt) - (a.order ?? a.updatedAt)
+      })
+    }
+    return list.sort((a, b) => (b.order ?? b.updatedAt) - (a.order ?? a.updatedAt))
   }, [notes, folderFilter, query, showHidden])
   const filteredNoteIdSet = useMemo(() => new Set(filteredNotes.map((note) => note.id)), [filteredNotes])
   const activeSelectedIds = useMemo(
@@ -1934,7 +1952,16 @@ function App() {
   }
 
   function moveNoteToFolder(noteId: string, folder: string) {
-    setNotes((all) => all.map((note) => note.id === noteId ? { ...note, folder, updatedAt: Date.now(), order: Date.now() } : note))
+    setNotes((all) => {
+      const target = all.find((note) => note.id === noteId)
+      if (!target) return all
+      const uniqueTitle = makeUniqueNoteTitle(all, target.title, folder, noteId)
+      return all.map((note) =>
+        note.id === noteId
+          ? { ...note, folder, title: uniqueTitle, updatedAt: Date.now(), order: Date.now() }
+          : note,
+      )
+    })
     setDraggedNoteId(null)
     setNoteDropTarget(null)
   }
@@ -2023,7 +2050,16 @@ function App() {
     if (!note) return
     const missingFolder = Boolean(note.folder && !folders.includes(note.folder))
     const now = Date.now()
-    setNotes((all) => restoreNote(all, noteId, folders).map((item) => item.id === noteId ? { ...item, updatedAt: Math.max(now, item.updatedAt + 1) } : item))
+    setNotes((all) => {
+      const restored = restoreNote(all, noteId, folders)
+      const target = restored.find((item) => item.id === noteId)
+      const uniqueTitle = target ? makeUniqueNoteTitle(restored, target.title, target.folder, noteId) : undefined
+      return restored.map((item) =>
+        item.id === noteId
+          ? { ...item, ...(uniqueTitle !== undefined ? { title: uniqueTitle } : {}), updatedAt: Math.max(now, item.updatedAt + 1) }
+          : item,
+      )
+    })
     if (missingFolder) alert('Original folder no longer exists. Note restored to All notes.')
     if (selectedId === noteId) setFolderFilter('All notes')
   }
@@ -2216,7 +2252,17 @@ function App() {
     const idSet = new Set(ids)
     const missingFolders = notes.some((note) => idSet.has(note.id) && Boolean(note.folder) && !folders.includes(note.folder))
     const now = Date.now()
-    setNotes((all) => restoreNotes(all, ids, folders).map((item) => idSet.has(item.id) ? { ...item, updatedAt: Math.max(now, item.updatedAt + 1) } : item))
+    setNotes((all) => {
+      const restored = restoreNotes(all, ids, folders)
+      const settled = restored.filter((item) => !idSet.has(item.id))
+      return restored.map((item) => {
+        if (!idSet.has(item.id)) return item
+        const uniqueTitle = makeUniqueNoteTitle(settled, item.title, item.folder, item.id)
+        const updated = { ...item, title: uniqueTitle, updatedAt: Math.max(now, item.updatedAt + 1) }
+        settled.push(updated)
+        return updated
+      })
+    })
     if (missingFolders) alert('Some original folders no longer exist. Those notes were restored to All notes.')
     clearBulkSelection()
   }
@@ -2234,12 +2280,38 @@ function App() {
     setNewFolderOpen(true)
   }
 
+  const newFolderError = useMemo(() => {
+    const cleanName = newFolderValue.split('/').map((part) => part.trim()).filter(Boolean).join('/')
+    if (!cleanName) return null
+    const rawFull = newFolderParent ? `${newFolderParent}/${cleanName}` : cleanName
+    const chain = expandFolderAncestors(rawFull)
+    const fullName = chain[chain.length - 1]
+    if (!fullName) return null
+    const dup = findDuplicateFolder(folders, fullName)
+    return dup ? `Folder “${dup.split('/').pop() || dup}” already exists here.` : null
+  }, [folders, newFolderParent, newFolderValue])
+
+  const renameFolderError = useMemo(() => {
+    if (!renameTarget) return null
+    const name = renameValue.trim()
+    if (!name) return null
+    if (name.includes('/')) return 'Folder name cannot contain “/”.'
+    const parent = renameTarget.includes('/') ? renameTarget.slice(0, renameTarget.lastIndexOf('/')) : ''
+    const destination = parent ? `${parent}/${name}` : name
+    if (destination === renameTarget) return null
+    const dup = findDuplicateFolder(folders, destination, renameTarget)
+    if (dup) return `Folder “${dup.split('/').pop() || dup}” already exists here.`
+    const check = renameFolderTree(folders, notes, renameTarget, name)
+    if (!check.ok) return `Folder “${name}” conflicts with an existing folder.`
+    return null
+  }, [folders, notes, renameTarget, renameValue])
+
   function submitNewFolder() {
     const cleanName = newFolderValue.split('/').map((part) => part.trim()).filter(Boolean).join('/')
     const rawFull = newFolderParent ? `${newFolderParent}/${cleanName}` : cleanName
     const chain = expandFolderAncestors(rawFull)
     const fullName = chain[chain.length - 1]
-    if (!cleanName || !fullName || folders.includes(fullName)) return
+    if (!cleanName || !fullName || findDuplicateFolder(folders, fullName)) return
     for (const folder of chain) pendingDeletedFoldersRef.current.delete(folder)
     setFolders((all) => normalizeFolderTree([...all, ...chain]))
     const ancestors = chain.slice(0, -1)
@@ -2259,12 +2331,12 @@ function App() {
 
   function submitRename() {
     const name = renameValue.trim()
-    if (!renameTarget || !name || name.includes('/')) return
+    if (!renameTarget || !name || name.includes('/') || renameFolderError) return
     const parent = renameTarget.includes('/') ? renameTarget.slice(0, renameTarget.lastIndexOf('/')) : ''
     const destination = parent ? `${parent}/${name}` : name
     if (destination === renameTarget) { setRenameTarget(null); return }
     const result = renameFolderTree(folders, notes, renameTarget, name)
-    if (!result.ok) { alert(`Cannot rename folder: destination already exists (${result.collisions.join(', ')}).`); return }
+    if (!result.ok) return
     const remap = (path: string) => isFolderOrDescendant(path, renameTarget) ? `${destination}${path.slice(renameTarget.length)}` : path
     const now = Date.now()
     for (const oldPath of result.subtree) pendingDeletedFoldersRef.current.add(oldPath)
@@ -2644,6 +2716,7 @@ function App() {
       <EditorPane
         paneId={leaf.id}
         note={paneNote}
+        notes={notes}
         images={images}
         isFocused={activeFocusedPaneId === leaf.id}
         saveState={saveState}
@@ -2850,9 +2923,9 @@ function App() {
         </>
       )}
       {confirmation && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmation(null) }}><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-copy"><p className="modal-eyebrow">confirmation required</p><h2 id="confirm-title">{confirmation.title}</h2><p>{confirmation.message}</p></div><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setConfirmation(null)}><span>[cancel]</span><kbd>n</kbd></button><button className="modal-confirm" aria-label={confirmation.confirmLabel} onClick={() => { confirmation.onConfirm(); setConfirmation(null) }}><span>{`[${confirmation.confirmLabel.toLowerCase()}]`}</span><kbd>y</kbd></button></div></section></div>}
-      {renameTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRenameTarget(null) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="rename-title">Rename folder</h2><p>{renameTarget.includes('/') ? `Choose a new name inside ${renameTarget.slice(0, renameTarget.lastIndexOf('/'))}.` : 'Choose a new name for this folder.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitRename() } if (event.key === 'Escape') setRenameTarget(null) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setRenameTarget(null)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label="Rename folder" onClick={submitRename}><span>[rename folder]</span><kbd>enter</kbd></button></div></section></div>}
+      {renameTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setRenameTarget(null) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="rename-title">Rename folder</h2><p>{renameTarget.includes('/') ? `Choose a new name inside ${renameTarget.slice(0, renameTarget.lastIndexOf('/'))}.` : 'Choose a new name for this folder.'}</p></div><input className={`rename-input ${renameFolderError ? 'is-duplicate' : ''}`.trim()} aria-label="New folder name" aria-invalid={renameFolderError ? 'true' : undefined} onFocus={() => setVimMode('insert')} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitRename() } if (event.key === 'Escape') setRenameTarget(null) }} />{renameFolderError && <p className="field-error" role="alert">{renameFolderError}</p>}<div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setRenameTarget(null)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label="Rename folder" disabled={!renameValue.trim() || Boolean(renameFolderError)} onClick={submitRename}><span>[rename folder]</span><kbd>enter</kbd></button></div></section></div>}
       {keybindHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setKeybindHelp(false) }}><section className="keybind-modal" role="dialog" aria-modal="true" aria-labelledby="keybind-title" onKeyDown={(event) => { if (event.key === 'Escape') setKeybindHelp(false) }}><div className="modal-copy"><p className="modal-eyebrow">terminal workflow</p><h2 id="keybind-title">Keyboard shortcuts</h2><p>Shortcuts are case-insensitive. Press lowercase keys; Shift is not required. Normal mode controls panes, Insert mode lets you type.</p></div><div className="keybind-list"><span><kbd>Esc</kbd></span><span>Enter Normal mode</span><span><kbd>i</kbd> or <kbd>I</kbd> / click editor</span><span>Enter Insert mode</span><span><kbd>h</kbd> / <kbd>←</kbd> · <kbd>l</kbd> / <kbd>→</kbd></span><span>Focus previous / next pane or modal action</span><span><kbd>|</kbd> or <kbd>\</kbd> · <kbd>-</kbd></span><span>Split focused pane right / down</span><span><kbd>z</kbd> · <kbd>q</kbd></span><span>Zoom focused pane / close focused pane</span><span><kbd>w</kbd></span><span>Open / close pane actions menu</span><span><kbd>[</kbd> / <kbd>]</kbd> · <kbd>Shift ←</kbd> / <kbd>Shift →</kbd></span><span>Shrink / grow focused pane</span><span><kbd>&lt;</kbd> / <kbd>&gt;</kbd> · <kbd>{'{'}</kbd> / <kbd>{'}'}</kbd> · drag label</span><span>Swap/move focused pane left / right · up / down</span><span><kbd>=</kbd></span><span>Reset pane layout</span><span><kbd>j</kbd> / <kbd>↓</kbd> · <kbd>k</kbd> / <kbd>↑</kbd></span><span>Move down / up through notes, folders, or split panes</span><span><kbd>Enter</kbd> / <kbd>e</kbd></span><span>Edit selected note</span><span><kbd>p</kbd> or <kbd>P</kbd></span><span>Preview selected note</span><span><kbd>Shift V</kbd></span><span>Present current note as slides</span><span><kbd>Shift E</kbd></span><span>Present folder notes as slides (or Empty Trash in Trash)</span><span><kbd>Shift S</kbd></span><span>Focus note status (use ← / → to change)</span><span><kbd>n</kbd> or <kbd>N</kbd></span><span>New note</span><span><kbd>d</kbd> or <kbd>D</kbd></span><span>Delete selected note(s) or focused folder</span><span><kbd>x</kbd> / <kbd>Space</kbd></span><span>Toggle note in bulk selection (note list)</span><span><kbd>m</kbd></span><span>Open / close folder actions menu</span><span><kbd>a</kbd> / <kbd>s</kbd> / <kbd>r</kbd> / <kbd>v</kbd> / <kbd>.</kbd></span><span>Folder: new / sub-folder / rename / hide / toggle hidden</span><span><kbd>y</kbd> / <kbd>n</kbd></span><span>Confirm / cancel in confirmation dialog</span><span><kbd>/</kbd> or <kbd>Ctrl K</kbd></span><span>Focus search</span><span><kbd>Shift Y</kbd></span><span>Open Sync &amp; Agent Bridge (local vault + MCP)</span><span><kbd>Shift + highlighted letter</kbd></span><span>Trigger topbar, sidebar &amp; list buttons (F/M/W/H/P/O/I/Y/N/A/T/U/D/R/E/C/L/B)</span><span><kbd>?</kbd> or <kbd>Shift H</kbd></span><span>Show this help</span></div><div className="modal-actions"><button className="modal-confirm" aria-label="Close" onClick={() => setKeybindHelp(false)}><span>[close]</span><kbd>esc</kbd></button></div></section></div>}
-      {newFolderOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setNewFolderOpen(false) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="new-folder-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="new-folder-title">{newFolderParent ? 'Create sub-folder' : 'Create folder'}</h2><p>{newFolderParent ? `New folder inside ${newFolderParent}.` : 'Give your new folder a clear name.'}</p></div><input className="rename-input" aria-label="New folder name" onFocus={() => setVimMode('insert')} value={newFolderValue} placeholder="e.g. Research" onChange={(event) => setNewFolderValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') submitNewFolder(); if (event.key === 'Escape') setNewFolderOpen(false) }} /><div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setNewFolderOpen(false)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label={newFolderParent ? 'Create sub-folder' : 'Create folder'} onClick={submitNewFolder}><span>{newFolderParent ? '[create sub-folder]' : '[create folder]'}</span><kbd>enter</kbd></button></div></section></div>}
+      {newFolderOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setNewFolderOpen(false) }}><section className="rename-modal" role="dialog" aria-modal="true" aria-labelledby="new-folder-title"><div className="modal-copy"><p className="modal-eyebrow">folder operation</p><h2 id="new-folder-title">{newFolderParent ? 'Create sub-folder' : 'Create folder'}</h2><p>{newFolderParent ? `New folder inside ${newFolderParent}.` : 'Give your new folder a clear name.'}</p></div><input className={`rename-input ${newFolderError ? 'is-duplicate' : ''}`.trim()} aria-label="New folder name" aria-invalid={newFolderError ? 'true' : undefined} onFocus={() => setVimMode('insert')} value={newFolderValue} placeholder="e.g. Research" onChange={(event) => setNewFolderValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') submitNewFolder(); if (event.key === 'Escape') setNewFolderOpen(false) }} />{newFolderError && <p className="field-error" role="alert">{newFolderError}</p>}<div className="modal-actions"><button className="modal-cancel" aria-label="Cancel" onClick={() => setNewFolderOpen(false)}><span>[cancel]</span><kbd>esc</kbd></button><button className="modal-confirm rename-submit" aria-label={newFolderParent ? 'Create sub-folder' : 'Create folder'} disabled={!newFolderValue.trim() || Boolean(newFolderError)} onClick={submitNewFolder}><span>{newFolderParent ? '[create sub-folder]' : '[create folder]'}</span><kbd>enter</kbd></button></div></section></div>}
       {pendingImport && (
         <ImportModal
           payload={pendingImport}

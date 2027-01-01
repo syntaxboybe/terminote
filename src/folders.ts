@@ -95,12 +95,14 @@ export function renameFolderTree(folders: string[], notes: Note[], folder: strin
   const destination = parent ? `${parent}/${newName}` : newName
   const subtree = folderSubtree(folders, folder)
   const mapped = subtree.map((item) => `${destination}${item.slice(folder.length)}`)
-  const collisions = mapped.filter((item) => folders.includes(item) && !subtree.includes(item))
+  const remaining = folders.filter((item) => !subtree.includes(item))
+  const remainingKeys = new Set(remaining.map((item) => item.split('/').map((s) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase()).join('/')))
+  const collisions = mapped.filter((item) => remainingKeys.has(item.split('/').map((s) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase()).join('/')))
   if (collisions.length) return { ok: false as const, collisions }
   return {
     ok: true as const,
     destination,
-    folders: normalizeFolderTree([...folders.filter((item) => !subtree.includes(item)), ...mapped]),
+    folders: normalizeFolderTree([...remaining, ...mapped]),
     notes: notes.map((note) => isFolderOrDescendant(note.folder, folder)
       ? { ...note, folder: `${destination}${note.folder.slice(folder.length)}` }
       : note),
@@ -139,7 +141,8 @@ export function moveFolderTree(
   const subtree = folderSubtree(ordered, sourceFolder)
   const mapped = subtree.map((item) => `${destination}${item.slice(sourceFolder.length)}`)
   const remaining = ordered.filter((item) => !subtree.includes(item))
-  if (mapped.some((item) => remaining.includes(item))) {
+  const remainingKeys = new Set(remaining.map((item) => item.split('/').map((s) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase()).join('/')))
+  if (mapped.some((item) => remainingKeys.has(item.split('/').map((s) => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase()).join('/')))) {
     return { ok: false, reason: 'collision' }
   }
 

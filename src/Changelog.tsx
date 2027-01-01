@@ -19,7 +19,22 @@ export default function Changelog({ version }: ChangelogProps) {
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">
-          <h2>v{version} <span>Beta 8</span></h2>
+          <h2>v{version} <span>Beta 9</span></h2>
+          <time dateTime="2027-01-02">January 2, 2027</time>
+        </div>
+        <p>January 2, 2027 beta of Terminote: unified cross-device Import &amp; Export with full folder support, mobile touch drag &amp; drop for notes, board, and folders, folder &amp; note title duplication guards, global case- &amp; accent-insensitive Search &amp; Edit/Preview Find, Catppuccin Mocha default palette, and Android APK updater &amp; file-picker fixes.</p>
+        <ul>
+          <li>Unified cross-device Import &amp; Export ([export all data] &amp; [import data]) across web, mobile, and Android APK: exports one lossless + readable Markdown .zip preserving empty folders, nested subfolders, folder order, hidden folders, trashed notes, images &amp; re-editable sketches, and theme/font/radius preferences, plus per-folder [export folder], desktop [import folder], and a flat in-app Import Modal ([merge data] / [replace all]).</li>
+          <li>Added full mobile touch drag &amp; drop across Notes, Mobile Kanban Board, and Folders: instant drag via [::] handles or 250ms long-press with edge auto-scroll, floating flat ghost, PINNED ↔ RECENT cross-drag, live folder drop strip ([unfiled] + folders) to file notes, Board status-tab drops, and 3-zone folder reordering/nesting (plus drop on All notes to promote to root).</li>
+          <li>Added case-insensitive duplication guards for folder names (per-parent live inline errors in Create/Rename modals &amp; tree collision checks) and active note titles (per-folder live warning, 1-tap [use "Title (2)"] quick-fix, blur auto-dedupe, and automatic deduplication on folder move &amp; Trash restore).</li>
+          <li>Upgraded global Search &amp; in-note Find across web and mobile to full case- &amp; accent-insensitive multi-word matching globally across all folders with relevance ranking, highlighted mobile cards, search bars in Mobile [folders] &amp; [tags], and Edit + Preview [find] with live &lt;mark&gt; highlights.</li>
+          <li>Set Catppuccin Mocha as the default palette across web, /download.html, PWA manifest, and Android launch splash/system bars, and swapped mobile bottom nav order to [folders] · [notes] · [new] · [tags] · [trash].</li>
+          <li>Fixed Android APK in-app updater bridge receiver binding, Android DocumentsUI/MIUI file-picker MIME filters for .zip/.json/.md, and added timeout + raw.githubusercontent.com mirror fallback + native manifest fetcher with live diagnostics.</li>
+        </ul>
+      </article>
+      <article className="changelog-release">
+        <div className="changelog-release-heading">
+          <h2>v0.1.0-beta.8 <span>Beta 8</span></h2>
           <time dateTime="2027-01-01">January 1, 2027</time>
         </div>
         <p>January 1, 2027 beta of Terminote: dedicated single-pane mobile shell with bottom navigation, fullscreen mobile editor &amp; Markdown quick-insert toolbar, interactive Preview checkboxes &amp; code [copy], pinned notes, tabbed mobile Kanban board, and zero-clone npx terminote-mcp sync.</p>
@@ -32,9 +47,6 @@ export default function Changelog({ version }: ChangelogProps) {
           <li>Added an offline-first installable Android APK (com.syntaxboybe.terminote, Android 7.0+) with native Back navigation, file picker, Downloads export bridge, and theme-synced system bars, plus a dedicated /download.html page with a pure-SVG scannable QR code ([direct apk] / [download page]), SHA-256 checksum, and GitHub Releases publishing.</li>
           <li>Added a built-in zero-dependency Sketchpad ([draw]) inside desktop and mobile editors with pen, highlighter, line, arrow, rectangle, text, vector stroke eraser, theme-aware swatches, undo/redo, dot grid, and re-editable vector strokes saved alongside 2x PNGs ([edit] in Preview &amp; image strip).</li>
           <li>Added in-app mobile update confirmation ([later] / [update now], persistent topbar [update] badge, and [check for updates] in [settings]) for both Mobile PWA and the Android APK, with native SHA-256 verified in-app APK download and Android Update installer handoff.</li>
-          <li>Set Catppuccin Mocha as the default palette across web, /download.html, PWA manifest, and Android launch splash/system bars (preserving existing saved theme preferences).</li>
-          <li>Unified cross-device Import &amp; Export ([export all data] &amp; [import data]) across web, mobile, and Android APK: exports one lossless + readable Markdown .zip preserving empty folders, nested subfolders, folder order, hidden folders, trashed notes, images &amp; re-editable sketches, and theme/font/radius preferences, plus per-folder [export folder], desktop [import folder], and a flat in-app Import Modal ([merge data] / [replace all]).</li>
-          <li>Added full mobile touch drag &amp; drop across Notes, Mobile Kanban Board, and Folders: instant drag via [::] handles or 250ms long-press with edge auto-scroll, floating flat ghost, PINNED ↔ RECENT cross-drag, live folder drop strip ([unfiled] + folders) to file notes, Board status-tab drops, and 3-zone folder reordering/nesting (plus drop on All notes to promote to root).</li>
           <li>Published zero-dependency terminote-mcp on npm (npx -y terminote-mcp &amp; npx -y terminote-mcp bridge) so AI agent sync works with zero repo clone, updated the in-app [sync] helper guide, and fixed bridge sync loops &amp; deleted-note/folder persistence.</li>
         </ul>
       </article>

@@ -61,7 +61,7 @@ describe('modal accessibility', () => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Open changelog' }))
-    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.8' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.9' })).toBeTruthy()
     expect(screen.getByText('December 25 beta of Terminote: single-note & folder slide presentations, TUI pane frames, dynamic corner radius (default squared), fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source release.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Back to notes' }))
     expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
@@ -355,7 +355,7 @@ describe('modal accessibility', () => {
 
     // Shift+R opens release notes changelog and toggles back to notes
     fireEvent.keyDown(document, { key: 'R', shiftKey: true })
-    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.8' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.9' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Back to notes' }).querySelector('.mnemonic-key')?.textContent).toBe('r')
     fireEvent.keyDown(document, { key: 'R', shiftKey: true })
     expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
@@ -735,5 +735,44 @@ describe('modal accessibility', () => {
     document.documentElement.style.removeProperty('--radius')
     render(<App />)
     expect(document.documentElement.style.getPropertyValue('--radius')).toBe('12px')
+  })
+
+  it('guards against duplicate folder names in modals and duplicate note titles in editor with inline feedback & blur auto-dedupe', async () => {
+    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Work', 'Personal']))
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([
+      { ...savedNote, id: 'dup-1', title: 'Roadmap', folder: 'Work' },
+      { ...savedNote, id: 'dup-2', title: 'Scratch', folder: 'Work', updatedAt: savedNote.updatedAt + 10 },
+    ]))
+    render(<App />)
+
+    // Create folder modal flags case-insensitive duplicate and disables submit
+    fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))
+    const folderInput = screen.getByRole('textbox', { name: 'New folder name' })
+    fireEvent.change(folderInput, { target: { value: '  work ' } })
+    expect(screen.getByRole('alert').textContent).toContain('already exists')
+    const createBtn = screen.getByRole<HTMLButtonElement>('button', { name: 'Create folder' })
+    expect(createBtn.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    // Rename folder modal blocks case-insensitive collision with sibling
+    fireEvent.click(screen.getByRole('button', { name: 'Open actions for Personal' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename folder' }))
+    const renameInput = screen.getByRole('textbox', { name: 'New folder name' })
+    fireEvent.change(renameInput, { target: { value: 'WORK' } })
+    expect(screen.getByRole('alert').textContent).toContain('already exists')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Rename folder' }).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    // Switch back to All notes, select Scratch (dup-2), then type duplicate title "roadmap" -> live warning & auto-dedupe on blur
+    fireEvent.click(screen.getByRole('button', { name: 'All notes' }))
+    fireEvent.click(screen.getByText('Scratch'))
+    const titleInput = screen.getByRole<HTMLInputElement>('textbox', { name: 'Note title' })
+    fireEvent.change(titleInput, { target: { value: 'roadmap' } })
+    expect(titleInput.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByRole('alert').textContent).toContain('Duplicate title in this folder')
+    expect(screen.getByRole('button', { name: '[use "roadmap (2)"]' })).toBeTruthy()
+    fireEvent.blur(titleInput)
+    expect(titleInput.value).toBe('roadmap (2)')
+    expect(titleInput.getAttribute('aria-invalid')).toBeNull()
   })
 })

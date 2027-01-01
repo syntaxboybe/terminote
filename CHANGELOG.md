@@ -2,6 +2,23 @@
 
 Notable changes to Terminote are documented here. Versions follow Semantic Versioning prerelease conventions.
 
+## [0.1.0-beta.9] - 2027-01-02
+
+January 2, 2027 public beta release introducing unified cross-device Import & Export with full folder support, full mobile touch drag & drop across notes, Kanban board, and folders, case-insensitive folder & note title duplication guards, global case- & accent-insensitive Search & Edit/Preview Find across web and mobile, Catppuccin Mocha as the default palette, and Android APK installer/update reliability fixes.
+
+### Added
+- **Unified Cross-Device Import & Export (`src/workspaceTransfer.ts`, `src/ImportModal.tsx`):** replaced fragmented Markdown/JSON actions with single `[export all data]` and `[import data]` flows across web, mobile, and Android APK—exporting one `.zip` archive that is both a human-readable Markdown folder tree (with explicit empty folder directories and single-storage `assets/`) and a 100% lossless workspace snapshot (`terminote-workspace.json` preserving empty folders, nested subfolders, folder order, hidden folders, trashed notes, re-editable Sketchpad vectors, and theme/font/radius preferences), plus per-folder `[export folder]`, desktop `[import folder]`, and a flat in-app Import Modal (`[merge data]` / `[replace all]` with automatic safety backup).
+- **Full Mobile Touch Drag & Drop (`src/mobileDrag.ts`, `moveFolderTree`):** added Pointer Events drag & drop across mobile Notes, Mobile Kanban Board, and Folders—supporting instant drag via `[::]` handles or 250ms long-press (with 8px scroll guard, haptic feedback, flat floating ghost, and edge auto-scroll), PINNED ↔ RECENT cross-section drag, live horizontal folder drop strip (`MOVE TO: [unfiled] [folder...]`), Board status-tab drops, and 3-zone folder reordering/nesting (plus dropping on `All notes` to promote subfolders to root).
+- **Folder Name & Note Title Duplication Guards (`src/uniqueness.ts`):** added case-insensitive, whitespace-normalized per-parent folder uniqueness (live inline errors disabling duplicate Create/Rename submit and case-insensitive `renameFolderTree`/`moveFolderTree` collision checks while allowing casing-only self-renames) and per-folder active note title uniqueness (live non-blocking inline warning, 1-tap `[use "Title (2)"]` quick-fix, blur auto-dedupe, and automatic title deduplication on move-to-folder and Trash restore).
+- **Global Case- & Accent-Insensitive Search & Edit/Preview Find (`src/search.ts`):** upgraded global search to Unicode `NFD` accent- & case-insensitive multi-word matching across `title`, `body`, `folder`, `tags`, and `status` aliases globally across all active folders with relevance ranking (`title` > `folder`/`tag`/`status` > `body`), added highlighted search hits to mobile note cards plus case-insensitive search bars to Mobile `[folders]` and `[tags]` tabs, and enabled case/accent-insensitive `[find]` in both Edit and Preview modes across desktop and mobile.
+
+### Changed
+- **Default Palette → Catppuccin Mocha:** switched fresh installs on web, `/download.html`, PWA manifest, and Android launch splash/system bars to `catppuccin-mocha` (`#11111b`) while preserving existing saved theme preferences.
+- **Mobile Bottom Navigation Order:** swapped `[folders]` and `[notes]` to `[folders]` · `[notes]` · `[new]` · `[tags]` · `[trash]`.
+
+### Fixed
+- **Android APK In-App Updater, File Picker & Manifest Diagnostics:** fixed `window.TerminoteNative` receiver binding (`GinJavaBridge` `Illegal invocation`) for `installApkUpdate` and `saveFile`, added `ClipData` URI permission grant to Android package installer intent, fixed Android `onShowFileChooser` MIME filtering so `.zip`/`.json`/`.md` files stay selectable on Android/MIUI, and added 8s timeout, `raw.githubusercontent.com` mirror fallback, native `HttpURLConnection` manifest fetcher, and exact on-screen update diagnostics.
+
 ## [0.1.0-beta.8] - 2027-01-01
 
 January 1, 2027 public beta release introducing a dedicated single-pane mobile shell (`<= 900px`) with thumb-zone bottom navigation, fullscreen mobile editor with Markdown quick-insert toolbar, interactive Preview checkboxes & code block `[copy]`, note pinning (`PINNED` section + frontmatter/MCP support), tabbed horizontal-peek mobile Kanban board, flat shadowless sheets, and zero-clone `npx -y terminote-mcp` agent sync.

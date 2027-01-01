@@ -66,10 +66,12 @@ describe('MobileWorkspace shell (<= 900px)', () => {
   it('renders bottom nav, PINNED + RECENT note cards with excerpts, fullscreen editor with Markdown toolbar & interactive Preview checkboxes, and passes axe audit', async () => {
     render(<App />)
 
-    // Bottom navigation with 5 thumb-zone items
+    // Bottom navigation with 5 thumb-zone items in [folders], [notes], [new], [tags], [trash] order
     const nav = screen.getByRole('navigation', { name: 'Mobile navigation' })
-    expect(within(nav).getByRole('button', { name: '[notes]' })).toBeTruthy()
+    const navLabels = within(nav).getAllByRole('button').map((btn) => btn.textContent?.trim())
+    expect(navLabels).toEqual(['[folders]', '[notes]', '[new]', '[tags]', '[trash]'])
     expect(within(nav).getByRole('button', { name: '[folders]' })).toBeTruthy()
+    expect(within(nav).getByRole('button', { name: '[notes]' })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: 'New note' })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: '[tags]' })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: '[trash]' })).toBeTruthy()
@@ -162,7 +164,7 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     const sha = 'b'.repeat(64)
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({
-        version: '0.1.0-beta.9',
+        version: '0.1.0-beta.10',
         buildId: '20270102100000',
         apkUrl: 'https://syntaxboybe.github.io/terminote/terminote-android.apk',
         sizeBytes: 245000,
@@ -172,19 +174,19 @@ describe('MobileWorkspace shell (<= 900px)', () => {
 
     render(<App />)
 
-    const updateDialog = await screen.findByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.9?' })
+    const updateDialog = await screen.findByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.10?' })
     expect(updateDialog).toBeTruthy()
     expect((await axe.run(document.body)).violations).toEqual([])
 
     // Dismiss with [later] -> modal closes, topbar [update] badge remains visible
     fireEvent.click(within(updateDialog).getByRole('button', { name: '[later]' }))
-    expect(screen.queryByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.9?' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.10?' })).toBeNull()
     const topUpdateBtn = screen.getByRole('button', { name: 'Update available' })
     expect(topUpdateBtn).toBeTruthy()
 
     // Reopen via topbar [update] and confirm [update now]
     fireEvent.click(topUpdateBtn)
-    const reopened = screen.getByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.9?' })
+    const reopened = screen.getByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.10?' })
     fireEvent.click(within(reopened).getByRole('button', { name: '[update now]' }))
 
     await waitFor(() => {
@@ -308,5 +310,74 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     fireEvent.pointerMove(window, { pointerId: 4, clientX: 180, clientY: 125 })
     fireEvent.pointerUp(window, { pointerId: 4, clientX: 180, clientY: 125 })
     expect(JSON.parse(localStorage.getItem('terminote.folders.v1') || '[]')).toEqual(['Personal', 'Personal/Projects'])
+  })
+
+  it('guards duplicate note titles in mobile editor and auto-dedupes when dragging note into folder with same title', () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([
+      { id: 'mn-1', title: 'Plan', body: '', folder: 'Projects', tags: [], status: 'active', createdAt: 1, updatedAt: 300 },
+      { id: 'mn-2', title: 'Draft', body: '', folder: 'Projects', tags: [], status: 'active', createdAt: 1, updatedAt: 200 },
+      { id: 'mn-3', title: 'Plan', body: '', folder: 'Personal', tags: [], status: 'active', createdAt: 1, updatedAt: 100 },
+    ]))
+    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Projects', 'Personal']))
+    render(<App />)
+
+    // Open Draft in mobile editor (empty body -> edit mode) and type duplicate title "plan"
+    fireEvent.click(screen.getByText('Draft'))
+    const titleInput = screen.getByRole<HTMLInputElement>('textbox', { name: 'Note title' })
+    fireEvent.change(titleInput, { target: { value: 'plan' } })
+    expect(screen.getByRole('alert').textContent).toContain('Duplicate title in this folder')
+    fireEvent.click(screen.getByRole('button', { name: '[use "plan (2)"]' }))
+    expect(titleInput.value).toBe('plan (2)')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Projects' }))
+
+    // Drag mn-1 ("Plan" in Projects) into Personal (which already has "Plan") -> auto-dedupes to "Plan (2)"
+    const mn1Handle = document.querySelector<HTMLElement>('[data-note-id="mn-1"] .m-drag-handle')!
+    fireEvent.pointerDown(mn1Handle, { pointerId: 9, button: 0, clientX: 20, clientY: 120 })
+    const personalChip = document.querySelector<HTMLElement>('[data-drop-note-folder="Personal"]')!
+    vi.spyOn(personalChip, 'getBoundingClientRect').mockReturnValue({ left: 100, right: 200, top: 700, bottom: 740, width: 100, height: 40, x: 100, y: 700, toJSON: () => ({}) } as DOMRect)
+    fireEvent.pointerMove(window, { pointerId: 9, clientX: 150, clientY: 720 })
+    fireEvent.pointerUp(window, { pointerId: 9, clientX: 150, clientY: 720 })
+    expect(document.querySelector('[data-note-id="mn-1"] .m-note-title')?.textContent).toBe('Plan (2)')
+    expect(document.querySelector('[data-note-id="mn-1"] .m-note-folder')?.textContent).toBe('Personal')
+  })
+
+  it('supports global case- & accent-insensitive search across folders, mobile Folders/Tags search, and Preview in-note [find]', () => {
+    localStorage.setItem('terminote.notes.v1', JSON.stringify([
+      { id: 's-1', title: 'Café Launch', body: 'Ship CAFE build on Android', folder: 'Projects/Mobile', tags: ['Release'], status: 'in-progress', createdAt: 1, updatedAt: 300 },
+      { id: 's-2', title: 'Groceries', body: 'Milk and eggs', folder: 'Personal', tags: ['Home'], status: 'active', createdAt: 1, updatedAt: 200 },
+    ]))
+    localStorage.setItem('terminote.folders.v1', JSON.stringify(['Projects', 'Projects/Mobile', 'Personal']))
+    render(<App />)
+
+    // Filter into Personal folder first, then run global multi-word mixed-case search -> finds note in Projects/Mobile!
+    const nav = screen.getByRole('navigation', { name: 'Mobile navigation' })
+    fireEvent.click(within(nav).getByRole('button', { name: '[folders]' }))
+    // Case-insensitive folder search
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search folders' }), { target: { value: 'MOBILE' } })
+    expect(document.querySelector('[data-folder-name="Projects/Mobile"]')).toBeTruthy()
+    expect(document.querySelector('[data-folder-name="Personal"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear folder search' }))
+    fireEvent.click(document.querySelector<HTMLElement>('[data-folder-name="Personal"]')!)
+
+    // Global search from inside Personal finds Café Launch in Projects/Mobile
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search notes' }), { target: { value: 'CAFE doing' } })
+    expect(document.querySelector('[data-note-id="s-1"]')).toBeTruthy()
+    expect(document.querySelector('[data-note-id="s-2"]')).toBeNull()
+    expect(document.querySelectorAll('[data-note-id="s-1"] mark').length).toBeGreaterThanOrEqual(1)
+
+    // Open note in Preview mode and use case-insensitive [find] right inside Preview
+    fireEvent.click(document.querySelector<HTMLElement>('[data-note-id="s-1"] .m-note-card-main')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Find in note' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find in note' }), { target: { value: 'cafe' } })
+    expect(screen.getByText('1/1')).toBeTruthy()
+    expect(document.querySelectorAll('.m-preview-body mark.find-mark')).toHaveLength(1)
+
+    // Return and test case-insensitive Tags search
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Mobile' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Mobile navigation' })).getByRole('button', { name: '[tags]' }))
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search tags' }), { target: { value: 'REL' } })
+    expect(document.querySelector('.m-tag-row')?.textContent).toContain('#Release')
+    expect(document.querySelector('.m-tag-row mark')?.textContent).toBe('Rel')
+    expect(document.querySelectorAll('.m-tag-row')).toHaveLength(1)
   })
 })

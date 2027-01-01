@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ChangeEvent, CSSProperties, FormEvent, InputHTMLAttributes } from 'react'
+import type { ChangeEvent, CSSProperties, FormEvent, InputHTMLAttributes, ReactNode } from 'react'
 import type { Note, NoteStatus } from './backup'
 import BrandLogo from './BrandLogo'
 import Changelog from './Changelog'
 import { FONT_PRESETS, sanitizeCustomFontName } from './fonts'
 import type { FontPreference } from './fonts'
-import { hasFollowingFolderSibling } from './folders'
+import { hasFollowingFolderSibling, isFolderOrDescendant, normalizeFolderTree } from './folders'
 import type { TableStyle } from './markdownTables'
 import MobileBoardView from './MobileBoardView'
 import MobileEditorView from './MobileEditorView'
 import { extractNoteExcerpt } from './mobileMarkdownTools'
 import { useMobileDrag } from './mobileDrag'
+import { findHighlightRanges, matchesFolderSearch, normalizeSearchText } from './search'
 import { formatApkSize } from './apkRelease'
 import type { AvailableMobileUpdate } from './mobileUpdate'
 import { getApkDownloadPageUrl, isAndroidApp, registerAndroidBackHandler } from './nativeBridge'
@@ -193,6 +194,22 @@ export default function MobileWorkspace<T extends string>({
   const [sheet, setSheet] = useState<MobileSheet>('none')
   const [customRadiusDraft, setCustomRadiusDraft] = useState(String(radiusPx))
   const [customFontDraft, setCustomFontDraft] = useState(fontPref.kind === 'custom' ? fontPref.name : '')
+  const [folderQuery, setFolderQuery] = useState('')
+  const [tagQuery, setTagQuery] = useState('')
+
+  function renderHighlighted(text: string, needle: string): ReactNode {
+    const ranges = findHighlightRanges(text, needle)
+    if (!ranges.length) return text
+    const parts: ReactNode[] = []
+    let cursor = 0
+    for (const range of ranges) {
+      if (range.start > cursor) parts.push(text.slice(cursor, range.start))
+      parts.push(<mark key={`${range.start}-${range.end}`}>{text.slice(range.start, range.end)}</mark>)
+      cursor = range.end
+    }
+    if (cursor < text.length) parts.push(text.slice(cursor))
+    return parts
+  }
 
   const { activeDrag, dropTarget, startPointerTracking, shouldSuppressClick } = useMobileDrag({
     onCommit: (drag, target) => {
@@ -280,6 +297,29 @@ export default function MobileWorkspace<T extends string>({
     ? fontPref.name
     : (FONT_PRESETS.find((item) => item.id === fontPref.id)?.label ?? 'JetBrainsMono Nerd Font')
   const syncBadgeLabel = syncMode === 'bridge' ? 'live' : syncMode === 'folder' ? 'folder' : 'local'
+  const displayedFolders = useMemo(() => {
+    if (!folderQuery.trim()) return visibleFolders
+    const allowed = normalizeFolderTree(folders).filter(
+      (folder) => showHidden || !hiddenFolders.some((hidden) => isFolderOrDescendant(folder, hidden)),
+    )
+    const matched = new Set<string>()
+    for (const folder of allowed) {
+      if (matchesFolderSearch(folder, folderQuery)) {
+        matched.add(folder)
+        const parts = folder.split('/')
+        for (let i = 1; i < parts.length; i += 1) {
+          matched.add(parts.slice(0, i).join('/'))
+        }
+      }
+    }
+    return allowed.filter((folder) => matched.has(folder))
+  }, [folderQuery, visibleFolders, folders, showHidden, hiddenFolders])
+
+  const displayedTags = useMemo(() => {
+    const needle = normalizeSearchText(tagQuery).trim()
+    if (!needle) return tagCounts
+    return tagCounts.filter(([tag]) => normalizeSearchText(tag).includes(needle))
+  }, [tagCounts, tagQuery])
 
   useEffect(() => {
     return registerAndroidBackHandler(() => {
@@ -368,6 +408,7 @@ export default function MobileWorkspace<T extends string>({
         <MobileEditorView
           key={`${editingNote.id}:${screen.initialMode}`}
           note={editingNote}
+          notes={notes}
           returnLabel={returnLabel}
           initialMode={screen.initialMode}
           images={images}
@@ -466,12 +507,12 @@ export default function MobileWorkspace<T extends string>({
             }}
           >
             <div className="m-note-card-top">
-              <strong className="m-note-title">{note.title || 'Untitled note'}</strong>
+              <strong className="m-note-title">{renderHighlighted(note.title || 'Untitled note', query)}</strong>
               <time className="m-note-time">{formatDate(note.updatedAt)}</time>
             </div>
-            {excerpt && <p className="m-note-excerpt">{excerpt}</p>}
+            {excerpt && <p className="m-note-excerpt">{renderHighlighted(excerpt, query)}</p>}
             <div className="m-note-card-meta">
-              <span className="m-note-folder">{note.folder ? note.folder.split('/').pop() : 'unfiled'}</span>
+              <span className="m-note-folder">{renderHighlighted(note.folder ? (note.folder.split('/').pop() || note.folder) : 'unfiled', query)}</span>
               <span className={`note-status ${note.status}`}>
                 <i className={note.status} aria-hidden="true" />
                 {formatStatusLabel(note.status)}
@@ -691,7 +732,7 @@ export default function MobileWorkspace<T extends string>({
             <div className="m-view-head">
               <div className="m-view-title-block">
                 <h1>Folders</h1>
-                <span>{`${visibleFolders.length} folder${visibleFolders.length === 1 ? '' : 's'}`}</span>
+                <span>{`${displayedFolders.length} folder${displayedFolders.length === 1 ? '' : 's'}`}</span>
               </div>
               <div className="m-view-actions">
                 <button
@@ -708,6 +749,22 @@ export default function MobileWorkspace<T extends string>({
               </div>
             </div>
 
+            <label className="m-search">
+              <span aria-hidden="true">⌕</span>
+              <input
+                type="search"
+                aria-label="Search folders"
+                value={folderQuery}
+                onChange={(event) => setFolderQuery(event.target.value)}
+                placeholder="Search folders"
+              />
+              {folderQuery && (
+                <button type="button" className="m-search-clear" aria-label="Clear folder search" onClick={() => setFolderQuery('')}>
+                  [x]
+                </button>
+              )}
+            </label>
+
             <button
               type="button"
               data-drop-folder-root="true"
@@ -719,12 +776,12 @@ export default function MobileWorkspace<T extends string>({
             </button>
 
             <div className="m-folder-list">
-              {visibleFolders.map((folder) => {
+              {displayedFolders.map((folder) => {
                 const parts = folder.split('/')
                 const depth = parts.length - 1
                 const hasChildren = folders.some((child) => child.startsWith(`${folder}/`))
-                const hasVisibleChildren = visibleFolders.some((child) => child.startsWith(`${folder}/`))
-                const isExpanded = expandedFolders.includes(folder)
+                const hasVisibleChildren = displayedFolders.some((child) => child.startsWith(`${folder}/`))
+                const isExpanded = expandedFolders.includes(folder) || Boolean(folderQuery.trim())
                 const count = notes.filter((note) => note.deletedAt === undefined && note.folder === folder).length
                 const isDraggingThis = activeDrag?.kind === 'folder' && activeDrag.id === folder
                 const folderDropMode = dropTarget?.kind === 'folder' && dropTarget.folder === folder ? dropTarget.mode : null
@@ -759,7 +816,7 @@ export default function MobileWorkspace<T extends string>({
                         {Array.from({ length: depth }, (_, level) => {
                           const last = level === depth - 1
                           const branch = last ? folder : parts.slice(0, level + 2).join('/')
-                          const continues = hasFollowingFolderSibling(visibleFolders, branch)
+                          const continues = hasFollowingFolderSibling(displayedFolders, branch)
                           if (!last && !continues) return <span key={level} className="m-folder-tree-column empty" />
                           const path = last
                             ? (continues ? 'M 7 0 V 44 M 7 22 H 18' : 'M 7 0 V 22 H 18')
@@ -772,7 +829,7 @@ export default function MobileWorkspace<T extends string>({
                         })}
                       </span>
                       <span className="folder-icon" aria-hidden="true" />
-                      <span className="m-folder-name">{parts[parts.length - 1]}</span>
+                      <span className="m-folder-name">{renderHighlighted(parts[parts.length - 1], folderQuery)}</span>
                     </button>
                     {hasChildren && (
                       <button
@@ -810,12 +867,14 @@ export default function MobileWorkspace<T extends string>({
                   </div>
                 )
               })}
-              {!visibleFolders.length && (
+              {!displayedFolders.length && (
                 <div className="m-empty-state">
-                  <p>No folders yet.</p>
-                  <button type="button" className="primary-button" aria-label="Add new folder" onClick={() => onAddFolder(null)}>
-                    [add new folder]
-                  </button>
+                  <p>{folderQuery.trim() ? 'No matching folders.' : 'No folders yet.'}</p>
+                  {!folderQuery.trim() && (
+                    <button type="button" className="primary-button" aria-label="Add new folder" onClick={() => onAddFolder(null)}>
+                      [add new folder]
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -825,22 +884,37 @@ export default function MobileWorkspace<T extends string>({
             <div className="m-view-head">
               <div className="m-view-title-block">
                 <h1>Tags</h1>
-                <span>{`${tagCounts.length} tag${tagCounts.length === 1 ? '' : 's'}`}</span>
+                <span>{`${displayedTags.length} tag${displayedTags.length === 1 ? '' : 's'}`}</span>
               </div>
             </div>
+            <label className="m-search">
+              <span aria-hidden="true">⌕</span>
+              <input
+                type="search"
+                aria-label="Search tags"
+                value={tagQuery}
+                onChange={(event) => setTagQuery(event.target.value)}
+                placeholder="Search tags"
+              />
+              {tagQuery && (
+                <button type="button" className="m-search-clear" aria-label="Clear tag search" onClick={() => setTagQuery('')}>
+                  [x]
+                </button>
+              )}
+            </label>
             <div className="m-tag-list">
-              {tagCounts.map(([tag, count]) => (
+              {displayedTags.map(([tag, count]) => (
                 <button
                   key={tag}
                   type="button"
                   className="m-tag-row"
                   onClick={() => openTagInNotes(tag)}
                 >
-                  <span>{`#${tag}`}</span>
+                  <span>#{renderHighlighted(tag, tagQuery)}</span>
                   <b>{count}</b>
                 </button>
               ))}
-              {!tagCounts.length && (
+              {!displayedTags.length && (
                 <div className="m-empty-state">
                   <p>No tags yet. Add tags inside any note to group them here.</p>
                 </div>
@@ -887,19 +961,19 @@ export default function MobileWorkspace<T extends string>({
       <nav className="m-bottom-nav" aria-label="Mobile navigation">
         <button
           type="button"
-          className={!changelogOpen && activeTab === 'notes' ? 'active' : undefined}
-          aria-current={!changelogOpen && activeTab === 'notes' ? 'page' : undefined}
-          onClick={() => switchTab('notes')}
-        >
-          [notes]
-        </button>
-        <button
-          type="button"
           className={!changelogOpen && activeTab === 'folders' ? 'active' : undefined}
           aria-current={!changelogOpen && activeTab === 'folders' ? 'page' : undefined}
           onClick={() => switchTab('folders')}
         >
           [folders]
+        </button>
+        <button
+          type="button"
+          className={!changelogOpen && activeTab === 'notes' ? 'active' : undefined}
+          aria-current={!changelogOpen && activeTab === 'notes' ? 'page' : undefined}
+          onClick={() => switchTab('notes')}
+        >
+          [notes]
         </button>
         <button
           type="button"

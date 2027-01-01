@@ -4,6 +4,8 @@ import type { Note, NoteStatus } from './backup'
 import { convertClipboardToMarkdown } from './clipboardMarkdown'
 import { copyImageToClipboard } from './imageStore'
 import { renderMarkdown } from './markdown'
+import { findDuplicateNoteTitle, makeUniqueNoteTitle } from './uniqueness'
+import { applyPreviewFindHighlights, clearPreviewFindHighlights, findTextMatches } from './search'
 import { convertClipboardToTable, hasMarkdownTable } from './markdownTables'
 import type { TableStyle } from './markdownTables'
 import { applyMarkdownTool, toggleTaskLineAt } from './mobileMarkdownTools'
@@ -16,6 +18,7 @@ const NOTE_STATUSES: NoteStatus[] = ['active', 'in-progress', 'done', 'archived'
 
 type MobileEditorViewProps = {
   note: Note
+  notes?: Note[]
   returnLabel: string
   initialMode: 'edit' | 'preview'
   images: Record<string, StoredImage>
@@ -40,6 +43,7 @@ type MobileEditorViewProps = {
 
 export default function MobileEditorView({
   note,
+  notes,
   returnLabel,
   initialMode,
   images,
@@ -75,6 +79,7 @@ export default function MobileEditorView({
   const [imageNotice, setImageNotice] = useState<string | null>(null)
 
   const bodyRef = useRef<HTMLTextAreaElement>(null)
+  const previewRef = useRef<HTMLElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
 
@@ -90,9 +95,21 @@ export default function MobileEditorView({
 
   const findMatches = useMemo(() => {
     if (!findQuery) return []
-    const escaped = findQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return [...note.body.matchAll(new RegExp(escaped, 'gi'))]
+    return findTextMatches(note.body, findQuery)
   }, [note.body, findQuery])
+  const [previewMatchCount, setPreviewMatchCount] = useState(0)
+  const effectiveFindCount = mode === 'preview' ? previewMatchCount : findMatches.length
+
+  useEffect(() => {
+    if (mode !== 'preview') return
+    const previewEl = previewRef.current
+    if (!previewEl) return
+    const count = findOpen && findQuery
+      ? applyPreviewFindHighlights(previewEl, findQuery, findIndex)
+      : (clearPreviewFindHighlights(previewEl), 0)
+    setPreviewMatchCount(count)
+    return () => clearPreviewFindHighlights(previewEl)
+  }, [mode, findOpen, findQuery, findIndex, note.body, note.id])
 
   useLayoutEffect(() => {
     const textarea = bodyRef.current
@@ -144,13 +161,19 @@ export default function MobileEditorView({
   }
 
   function jumpToFindMatch(nextIdx: number) {
+    if (mode === 'preview') {
+      if (!previewMatchCount) return
+      const bounded = ((nextIdx % previewMatchCount) + previewMatchCount) % previewMatchCount
+      setFindIndex(bounded)
+      return
+    }
     if (!findMatches.length) return
-    const bounded = (nextIdx + findMatches.length) % findMatches.length
+    const bounded = ((nextIdx % findMatches.length) + findMatches.length) % findMatches.length
     setFindIndex(bounded)
     const match = findMatches[bounded]
-    if (match?.index !== undefined && bodyRef.current) {
+    if (match && bodyRef.current) {
       bodyRef.current.focus()
-      bodyRef.current.setSelectionRange(match.index, match.index + match[0].length)
+      bodyRef.current.setSelectionRange(match.start, match.end)
     }
   }
 
@@ -279,13 +302,39 @@ export default function MobileEditorView({
         <div className="m-editor-head">
           {mode === 'edit' ? (
             <>
-              <input
-                className="m-title-input"
-                aria-label="Note title"
-                value={note.title}
-                onChange={(event) => onUpdateNote(note.id, { title: event.target.value })}
-                placeholder="Untitled note"
-              />
+              {(() => {
+                const duplicateNote = notes ? findDuplicateNoteTitle(notes, note.title, note.folder, note.id) : null
+                const suggestedTitle = duplicateNote && notes ? makeUniqueNoteTitle(notes, note.title, note.folder, note.id) : null
+                return (
+                  <>
+                    <input
+                      className={`m-title-input ${duplicateNote ? 'is-duplicate' : ''}`.trim()}
+                      aria-label="Note title"
+                      aria-invalid={duplicateNote ? 'true' : undefined}
+                      value={note.title}
+                      onBlur={() => {
+                        if (suggestedTitle && suggestedTitle !== note.title) {
+                          onUpdateNote(note.id, { title: suggestedTitle })
+                        }
+                      }}
+                      onChange={(event) => onUpdateNote(note.id, { title: event.target.value })}
+                      placeholder="Untitled note"
+                    />
+                    {duplicateNote && suggestedTitle && (
+                      <div className="title-dup-banner" role="alert">
+                        <span>Duplicate title in this folder.</span>
+                        <button
+                          type="button"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => onUpdateNote(note.id, { title: suggestedTitle })}
+                        >
+                          {`[use "${suggestedTitle}"]`}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )
+              })()}
               <div className="m-meta-row">
                 <label className="m-tags-field">
                   <span>tags:</span>
@@ -341,41 +390,74 @@ export default function MobileEditorView({
           )}
         </div>
 
-        <div className="m-mode-tabs" role="tablist" aria-label="Editor mode">
+        <div className="m-mode-bar">
+          <div className="m-mode-tabs" role="tablist" aria-label="Editor mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'edit'}
+              className={mode === 'edit' ? 'active' : undefined}
+              onClick={() => setMode('edit')}
+            >
+              [edit]
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'preview'}
+              className={mode === 'preview' ? 'active' : undefined}
+              onClick={() => setMode('preview')}
+            >
+              [preview]
+            </button>
+          </div>
           <button
             type="button"
-            role="tab"
-            aria-selected={mode === 'edit'}
-            className={mode === 'edit' ? 'active' : undefined}
-            onClick={() => setMode('edit')}
+            className={`m-mode-find-btn ${findOpen ? 'active' : ''}`.trim()}
+            aria-label="Find in note"
+            onClick={() => {
+              setFindOpen((open) => !open)
+              window.setTimeout(() => findInputRef.current?.focus(), 0)
+            }}
           >
-            [edit]
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'preview'}
-            className={mode === 'preview' ? 'active' : undefined}
-            onClick={() => setMode('preview')}
-          >
-            [preview]
+            [find]
           </button>
         </div>
+
+        {findOpen && (
+          <div className="m-find-bar">
+            <input
+              ref={findInputRef}
+              type="text"
+              aria-label="Find in note"
+              value={findQuery}
+              onChange={(event) => {
+                setFindQuery(event.target.value)
+                setFindIndex(0)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setFindOpen(false)
+                  setFindQuery('')
+                } else if (event.key === 'Enter') {
+                  event.preventDefault()
+                  jumpToFindMatch(findIndex + (event.shiftKey ? -1 : 1))
+                }
+              }}
+              placeholder="Find in note..."
+            />
+            <span className="m-find-count">
+              {effectiveFindCount ? `${(findIndex % effectiveFindCount) + 1}/${effectiveFindCount}` : '0/0'}
+            </span>
+            <button type="button" aria-label="Previous match" onClick={() => jumpToFindMatch(findIndex - 1)}>[prev]</button>
+            <button type="button" aria-label="Next match" onClick={() => jumpToFindMatch(findIndex + 1)}>[next]</button>
+            <button type="button" aria-label="Close find" onClick={() => { setFindOpen(false); setFindQuery('') }}>[x]</button>
+          </div>
+        )}
 
         {mode === 'edit' ? (
           <div className="m-edit-panel">
             <div className="m-edit-tools">
-              <button
-                type="button"
-                className={findOpen ? 'active' : undefined}
-                aria-label="Find in note"
-                onClick={() => {
-                  setFindOpen((open) => !open)
-                  window.setTimeout(() => findInputRef.current?.focus(), 0)
-                }}
-              >
-                [find]
-              </button>
               <button
                 type="button"
                 className={noWrap ? 'active' : undefined}
@@ -414,28 +496,6 @@ export default function MobileEditorView({
                 onChange={handleImageInputChange}
               />
             </div>
-
-            {findOpen && (
-              <div className="m-find-bar">
-                <input
-                  ref={findInputRef}
-                  type="text"
-                  aria-label="Find in note"
-                  value={findQuery}
-                  onChange={(event) => {
-                    setFindQuery(event.target.value)
-                    setFindIndex(0)
-                  }}
-                  placeholder="Find in note..."
-                />
-                <span className="m-find-count">
-                  {findMatches.length ? `${Math.min(findIndex + 1, findMatches.length)}/${findMatches.length}` : '0/0'}
-                </span>
-                <button type="button" aria-label="Previous match" onClick={() => jumpToFindMatch(findIndex - 1)}>[prev]</button>
-                <button type="button" aria-label="Next match" onClick={() => jumpToFindMatch(findIndex + 1)}>[next]</button>
-                <button type="button" aria-label="Close find" onClick={() => { setFindOpen(false); setFindQuery('') }}>[x]</button>
-              </div>
-            )}
 
             {imageNotice && <p className="m-editor-notice" role="status">{imageNotice}</p>}
 
@@ -493,7 +553,7 @@ export default function MobileEditorView({
             )}
           </div>
         ) : (
-          <article className="markdown-preview m-preview-body">
+          <article ref={previewRef} className="markdown-preview m-preview-body">
             {note.body.trim() ? (
               renderMarkdown(note.body, {
                 images,
