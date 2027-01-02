@@ -1687,3 +1687,32 @@ body.is-touch-dragging, body.is-touch-dragging * { user-select: none; -webkit-us
 .m-mode-bar .m-mode-tabs { flex: 1 1 auto; }
 .m-mode-find-btn { flex: 0 0 auto; padding: 6px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--muted); font-size: 11px; }
 .m-mode-find-btn.active { border-color: var(--green); color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+
+/* Mobile web SlideDeck rotated landscape fallback */
+.slide-deck.slide-rotated {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: 100vh;
+  width: 100dvh;
+  height: 100vw;
+  transform: translate(-50%, -50%) rotate(90deg);
+  transform-origin: center center;
+  padding-top: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-left);
+}
+.slide-deck.slide-rotated .slide-hud {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 14px;
+}
+.slide-deck.slide-rotated .slide-hud-controls {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.slide-deck.slide-rotated .slide-hud-controls button {
+  min-height: 36px;
+  padding: 4px 8px;
+}

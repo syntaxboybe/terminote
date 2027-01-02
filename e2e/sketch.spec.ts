@@ -77,8 +77,9 @@ test('mobile editor (390x844): draw sketch fullscreen with zero horizontal overf
   await page.goto(baseURL!)
   await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('button', { name: '[notes]' }).click()
 
-  // Tap empty note -> opens directly in mobile Edit mode
+  // Tap empty note -> opens directly in mobile Edit mode with a single [draw] button (no duplicate in bottom bar)
   await page.getByText('Mobile Doodle').click()
+  await expect(page.getByRole('button', { name: 'Draw sketch' })).toHaveCount(1)
   await page.locator('.m-edit-tools').getByRole('button', { name: 'Draw sketch' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Draw sketch' })

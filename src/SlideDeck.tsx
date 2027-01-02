@@ -2,8 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { renderMarkdown } from './markdown'
 import type { TableStyle } from './markdownTables'
+import { isAndroidApp, setNativeScreenOrientation } from './nativeBridge'
 import type { StoredImage } from './noteImages'
 import { parseNotesToDeck } from './slides'
+
+const MOBILE_DECK_MEDIA_QUERY = '(max-width: 900px), (max-height: 500px) and (pointer: coarse)'
+
+function detectMobileDeck(): boolean {
+  if (isAndroidApp()) return true
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia(MOBILE_DECK_MEDIA_QUERY).matches
+}
+
+function detectViewportOrientation(): 'portrait' | 'landscape' {
+  if (typeof window === 'undefined') return 'portrait'
+  return window.innerWidth > window.innerHeight ? 'landscape' : 'portrait'
+}
 
 export type SlideDeckNote = {
   id: string
@@ -52,25 +66,73 @@ export default function SlideDeck({
   const [activeIndex, setActiveIndex] = useState(0)
   const [gridOpen, setGridOpen] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(() => Boolean(typeof document !== 'undefined' && document.fullscreenElement))
+  const [isMobileDeck, setIsMobileDeck] = useState(() => detectMobileDeck())
+  const [orientation, setOrientation] = useState<'portrait' | 'landscape'>(() => detectViewportOrientation())
+  const [cssRotated, setCssRotated] = useState(false)
 
   const deckRef = useRef<HTMLElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null)
+  const orientationLockedRef = useRef(false)
 
   const safeIndex = Math.max(0, Math.min(slides.length - 1, activeIndex))
   const currentSlide = slides[safeIndex]
   const progressPercent = ((safeIndex + 1) / Math.max(1, slides.length)) * 100
+  const showRotateControl = isMobileDeck || cssRotated
 
   const goToSlide = useCallback((target: number) => {
     setActiveIndex(Math.max(0, Math.min(slides.length - 1, target)))
   }, [slides.length])
 
+  const resetOrientationLock = useCallback(() => {
+    if (!orientationLockedRef.current) return
+    orientationLockedRef.current = false
+    setNativeScreenOrientation('auto')
+    try {
+      const screenOrientation = typeof screen !== 'undefined'
+        ? (screen.orientation as ScreenOrientation & { unlock?: () => void })
+        : undefined
+      screenOrientation?.unlock?.()
+    } catch {
+      // Ignore orientation unlock errors.
+    }
+  }, [])
+
   const exitDeck = useCallback(() => {
+    resetOrientationLock()
     if (typeof document !== 'undefined' && document.fullscreenElement && typeof document.exitFullscreen === 'function') {
       document.exitFullscreen().catch(() => { /* Ignore fullscreen exit error. */ })
     }
     onClose()
-  }, [onClose])
+  }, [onClose, resetOrientationLock])
+
+  const toggleRotate = useCallback(() => {
+    const nextMode: 'portrait' | 'landscape' = orientation === 'landscape' ? 'portrait' : 'landscape'
+    if (setNativeScreenOrientation(nextMode)) {
+      orientationLockedRef.current = true
+      setCssRotated(false)
+      setOrientation(nextMode)
+      return
+    }
+
+    const screenOrientation = typeof screen !== 'undefined'
+      ? (screen.orientation as ScreenOrientation & { lock?: (mode: string) => Promise<void> })
+      : undefined
+    if (screenOrientation && typeof screenOrientation.lock === 'function') {
+      orientationLockedRef.current = true
+      setOrientation(nextMode)
+      screenOrientation.lock(nextMode).then(() => {
+        setCssRotated(false)
+      }).catch(() => {
+        orientationLockedRef.current = false
+        setCssRotated(nextMode === 'landscape')
+      })
+      return
+    }
+
+    setCssRotated(nextMode === 'landscape')
+    setOrientation(nextMode)
+  }, [orientation])
 
   const toggleFullscreen = useCallback(() => {
     if (typeof document === 'undefined') return
@@ -102,16 +164,27 @@ export default function SlideDeck({
     const handleFullscreenChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement))
     }
+    const handleViewportChange = () => {
+      setIsMobileDeck(detectMobileDeck())
+      if (!orientationLockedRef.current) {
+        setOrientation(detectViewportOrientation())
+      }
+    }
     document.addEventListener('fullscreenchange', handleFullscreenChange)
+    window.addEventListener('resize', handleViewportChange)
+    window.addEventListener('orientationchange', handleViewportChange)
 
     return () => {
+      resetOrientationLock()
       document.removeEventListener('fullscreenchange', handleFullscreenChange)
+      window.removeEventListener('resize', handleViewportChange)
+      window.removeEventListener('orientationchange', handleViewportChange)
       if (topbar) topbar.inert = oldTopbarInert
       if (workspace) workspace.inert = oldWorkspaceInert
       if (mobileShell) mobileShell.inert = oldMobileShellInert
       if (previousFocus?.isConnected) previousFocus.focus()
     }
-  }, [])
+  }, [resetOrientationLock])
 
   useEffect(() => {
     if (viewportRef.current) viewportRef.current.scrollTop = 0
@@ -175,10 +248,17 @@ export default function SlideDeck({
         return
       }
 
-      if (lower === 'f') {
+      if (lower === 'f' && !showRotateControl) {
         event.preventDefault()
         event.stopPropagation()
         toggleFullscreen()
+        return
+      }
+
+      if (lower === 'r' && showRotateControl) {
+        event.preventDefault()
+        event.stopPropagation()
+        toggleRotate()
         return
       }
 
@@ -288,7 +368,7 @@ export default function SlideDeck({
 
     window.addEventListener('keydown', handleKeyDown, true)
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [exitDeck, goToSlide, gridOpen, safeIndex, slides.length, toggleFullscreen])
+  }, [exitDeck, goToSlide, gridOpen, safeIndex, showRotateControl, slides.length, toggleFullscreen, toggleRotate])
 
   function isInsideHorizontallyScrollable(target: EventTarget | null): boolean {
     let el = target instanceof HTMLElement ? target : null
@@ -318,8 +398,10 @@ export default function SlideDeck({
     const start = swipeStartRef.current
     swipeStartRef.current = null
     if (!start || gridOpen) return
-    const dx = event.clientX - start.x
-    const dy = event.clientY - start.y
+    const rawDx = event.clientX - start.x
+    const rawDy = event.clientY - start.y
+    const dx = cssRotated ? rawDy : rawDx
+    const dy = cssRotated ? -rawDx : rawDy
     if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
       goToSlide(dx < 0 ? safeIndex + 1 : safeIndex - 1)
     }
@@ -334,7 +416,7 @@ export default function SlideDeck({
   return (
     <section
       ref={deckRef}
-      className="slide-deck"
+      className={`slide-deck ${cssRotated ? 'slide-rotated' : ''}`.trim()}
       role="dialog"
       aria-modal="true"
       aria-label={`Presenting: ${displayTitle}`}
@@ -436,16 +518,29 @@ export default function SlideDeck({
           >
             [grid]
           </button>
-          <button
-            type="button"
-            className={isFullscreen ? 'active' : undefined}
-            data-tooltip="Toggle fullscreen (f)"
-            aria-label="Toggle fullscreen"
-            aria-pressed={isFullscreen}
-            onClick={toggleFullscreen}
-          >
-            [fullscreen]
-          </button>
+          {showRotateControl ? (
+            <button
+              type="button"
+              className={orientation === 'landscape' ? 'active' : undefined}
+              data-tooltip="Rotate orientation (r)"
+              aria-label="Rotate orientation"
+              aria-pressed={orientation === 'landscape'}
+              onClick={toggleRotate}
+            >
+              [rotate]
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={isFullscreen ? 'active' : undefined}
+              data-tooltip="Toggle fullscreen (f)"
+              aria-label="Toggle fullscreen"
+              aria-pressed={isFullscreen}
+              onClick={toggleFullscreen}
+            >
+              [fullscreen]
+            </button>
+          )}
           <button
             type="button"
             data-tooltip="Exit presentation (Esc)"

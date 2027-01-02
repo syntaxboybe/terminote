@@ -9,6 +9,7 @@ import {
   isAndroidApp,
   registerAndroidBackHandler,
   saveDownloadedFile,
+  setNativeScreenOrientation,
   syncNativeThemeColors,
   triggerNativeApkUpdate,
 } from './nativeBridge'
@@ -83,6 +84,11 @@ describe('nativeBridge', () => {
         calls.push(`manifest:${manifestUrl}`)
         return '{"version":"0.1.0-beta.9"}'
       },
+      setScreenOrientation(this: unknown, mode: string) {
+        if (this !== bridge) throw new TypeError('Illegal invocation')
+        calls.push(`orient:${mode}`)
+        return true
+      },
     }
     window.TerminoteNative = bridge
 
@@ -92,12 +98,21 @@ describe('nativeBridge', () => {
       ok: true,
       body: '{"version":"0.1.0-beta.9"}',
     })
+    expect(setNativeScreenOrientation('landscape')).toBe(true)
+    expect(setNativeScreenOrientation('portrait')).toBe(true)
+    expect(setNativeScreenOrientation('auto')).toBe(true)
     saveDownloadedFile('note.md', '# Hi', 'text/markdown')
 
     expect(calls).toEqual([
       'install:https://syntaxboybe.github.io/terminote/terminote-android.apk:abc123',
       'manifest:https://syntaxboybe.github.io/terminote/apk-release.json',
+      'orient:landscape',
+      'orient:portrait',
+      'orient:auto',
       'save:note.md',
     ])
+
+    delete window.TerminoteNative
+    expect(setNativeScreenOrientation('landscape')).toBe(false)
   })
 })

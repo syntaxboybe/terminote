@@ -595,19 +595,6 @@ export default function MobileEditorView({
           <button type="button" aria-label="Insert bullet list" onClick={() => handleMarkdownTool('list')}>[list]</button>
           <button type="button" aria-label="Insert task checkbox" onClick={() => handleMarkdownTool('task')}>[task]</button>
           <button type="button" aria-label="Insert code" onClick={() => handleMarkdownTool('code')}>[code]</button>
-          {onOpenSketch && (
-            <button
-              type="button"
-              aria-label="Draw sketch"
-              onClick={() => {
-                const el = bodyRef.current
-                const insertAt = el ? { start: el.selectionStart, end: el.selectionEnd } : undefined
-                onOpenSketch(note.id, { insertAt })
-              }}
-            >
-              [draw]
-            </button>
-          )}
           <button
             type="button"
             className="m-md-done"

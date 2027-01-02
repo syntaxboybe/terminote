@@ -1,10 +1,12 @@
 export type NativeUpdateState = 'downloading' | 'installing' | 'permission' | 'error'
+export type ScreenOrientationMode = 'portrait' | 'landscape' | 'auto'
 
 export type TerminoteNativeApi = {
   saveFile?: (filename: string, mimeType: string, base64Data: string) => boolean
   setThemeColors?: (bgHex: string, isLight: boolean) => void
   installApkUpdate?: (apkUrl: string, expectedSha256: string) => boolean
   fetchUpdateManifest?: (manifestUrl: string) => string
+  setScreenOrientation?: (mode: ScreenOrientationMode) => boolean
 }
 
 declare global {
@@ -68,6 +70,19 @@ export function syncNativeThemeColors(bgHex: string, isLight: boolean): void {
   } catch {
     // Ignore native bridge errors on older WebViews.
   }
+}
+
+export function setNativeScreenOrientation(mode: ScreenOrientationMode): boolean {
+  if (typeof window === 'undefined') return false
+  const nativeBridge = window.TerminoteNative
+  if (nativeBridge && typeof nativeBridge.setScreenOrientation === 'function') {
+    try {
+      return Boolean(nativeBridge.setScreenOrientation(mode))
+    } catch {
+      return false
+    }
+  }
+  return false
 }
 
 export function canInstallNativeApkUpdate(): boolean {

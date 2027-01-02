@@ -261,10 +261,12 @@ test('mobile markdown preview & slide presentation adapt dynamically across port
     expect(previewMetrics.codeRight).toBeLessThanOrEqual(previewMetrics.innerWidth + 1)
     expect(previewMetrics.tableRight).toBeLessThanOrEqual(previewMetrics.innerWidth + 1)
 
-    // Launch SlideDeck presentation
+    // Launch SlideDeck presentation (mobile HUD replaces [fullscreen] with [rotate])
     await page.getByRole('button', { name: 'Present note' }).click()
     const deck = page.getByRole('dialog', { name: 'Presenting: Mobile Architecture Deep Dive' })
     await expect(deck).toBeVisible()
+    await expect(deck.getByRole('button', { name: 'Toggle fullscreen' })).toHaveCount(0)
+    await expect(deck.getByRole('button', { name: 'Rotate orientation' })).toBeVisible()
 
     // Check HUD buttons fit viewport & touch target height on portrait
     const hudMetrics = await page.evaluate(() => {

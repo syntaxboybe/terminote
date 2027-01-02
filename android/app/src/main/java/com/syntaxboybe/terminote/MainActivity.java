@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -640,6 +641,20 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String fetchUpdateManifest(String manifestUrl) {
             return fetchManifestSync(manifestUrl);
+        }
+
+        @JavascriptInterface
+        public boolean setScreenOrientation(String mode) {
+            final int requested;
+            if ("landscape".equalsIgnoreCase(mode)) {
+                requested = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+            } else if ("portrait".equalsIgnoreCase(mode)) {
+                requested = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;
+            } else {
+                requested = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+            }
+            runOnUiThread(() -> setRequestedOrientation(requested));
+            return true;
         }
     }
 }

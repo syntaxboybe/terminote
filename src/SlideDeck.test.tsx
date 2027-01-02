@@ -357,4 +357,100 @@ describe('SlideDeck presentation overlay', () => {
     fireEvent.pointerUp(canvas, { pointerType: 'touch', clientX: 120, clientY: 105 })
     expect(screen.getByText('03 / 03')).toBeTruthy()
   })
+
+  it('replaces [fullscreen] with [rotate] on mobile/APK, toggles native orientation, restores auto on exit, and passes axe audit', async () => {
+    const prevWidth = window.innerWidth
+    const prevHeight = window.innerHeight
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+    const orientCalls: string[] = []
+    window.TerminoteNative = {
+      setScreenOrientation: (mode) => {
+        orientCalls.push(mode)
+        return true
+      },
+    }
+    const onClose = vi.fn()
+    try {
+      const { unmount } = render(
+        <SlideDeck
+          deckTitle="Terminote Pitch"
+          notes={[SINGLE_NOTE]}
+          images={SAMPLE_IMAGES}
+          onClose={onClose}
+        />,
+      )
+
+      expect(screen.queryByRole('button', { name: 'Toggle fullscreen' })).toBeNull()
+      const rotateBtn = screen.getByRole('button', { name: 'Rotate orientation' })
+      expect(rotateBtn.textContent).toBe('[rotate]')
+      expect(rotateBtn.getAttribute('aria-pressed')).toBe('false')
+
+      // Tap [rotate] -> switches to landscape via native Android bridge
+      fireEvent.click(rotateBtn)
+      expect(orientCalls).toEqual(['landscape'])
+      expect(rotateBtn.getAttribute('aria-pressed')).toBe('true')
+
+      // Tap [rotate] again -> switches back to portrait
+      fireEvent.click(rotateBtn)
+      expect(orientCalls).toEqual(['landscape', 'portrait'])
+      expect(rotateBtn.getAttribute('aria-pressed')).toBe('false')
+
+      expect((await axe.run(document.body)).violations).toEqual([])
+
+      // Exit restores auto orientation
+      unmount()
+      expect(orientCalls).toEqual(['landscape', 'portrait', 'auto'])
+    } finally {
+      delete window.TerminoteNative
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: prevWidth })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: prevHeight })
+    }
+  })
+
+  it('falls back to CSS rotated landscape mode on mobile web when screen.orientation.lock is unavailable', () => {
+    const prevWidth = window.innerWidth
+    const prevHeight = window.innerHeight
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 })
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('max-width: 900px'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    })
+
+    try {
+      render(
+        <SlideDeck
+          deckTitle="Terminote Pitch"
+          notes={[SINGLE_NOTE]}
+          images={SAMPLE_IMAGES}
+          onClose={vi.fn()}
+        />,
+      )
+
+      const rotateBtn = screen.getByRole('button', { name: 'Rotate orientation' })
+      expect(document.querySelector('.slide-deck')?.classList.contains('slide-rotated')).toBe(false)
+
+      fireEvent.click(rotateBtn)
+      expect(document.querySelector('.slide-deck')?.classList.contains('slide-rotated')).toBe(true)
+      expect(rotateBtn.getAttribute('aria-pressed')).toBe('true')
+
+      fireEvent.click(rotateBtn)
+      expect(document.querySelector('.slide-deck')?.classList.contains('slide-rotated')).toBe(false)
+      expect(rotateBtn.getAttribute('aria-pressed')).toBe('false')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: prevWidth })
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: prevHeight })
+    }
+  })
 })
