@@ -7,8 +7,13 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Matrix;
+import android.graphics.Rect;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -33,7 +38,17 @@ import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -51,6 +66,7 @@ public class MainActivity extends Activity {
     private static final String ASSET_PREFIX = "/assets/";
     private static final String START_URL = "https://appassets.androidplatform.net/assets/www/index.html";
     private static final int REQ_FILE_CHOOSER = 4101;
+    private static final int REQ_CAMERA_CAPTURE = 4102;
 
     private FrameLayout rootContainer;
     private WebView webView;
@@ -214,6 +230,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CAMERA_CAPTURE) {
+            handleCameraCaptureResult(resultCode, data);
+            return;
+        }
         if (requestCode != REQ_FILE_CHOOSER) return;
 
         ValueCallback<Uri[]> callback = pendingFileCallback;
@@ -656,5 +676,183 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> setRequestedOrientation(requested));
             return true;
         }
+
+        @JavascriptInterface
+        public boolean captureCameraPhoto() {
+            runOnUiThread(() -> launchCameraCapture());
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean recognizeImageText(String base64Jpeg) {
+            if (base64Jpeg == null || base64Jpeg.trim().isEmpty()) {
+                notifyOcrResult(false, "Empty image data.");
+                return false;
+            }
+            runMlKitTextRecognition(base64Jpeg);
+            return true;
+        }
+    }
+
+    private void launchCameraCapture() {
+        try {
+            File photoFile = ApkUpdateProvider.getScanPhotoFile(this);
+            if (photoFile.exists()) photoFile.delete();
+            Uri photoUri = ApkUpdateProvider.getScanPhotoUri();
+            Intent captureIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            captureIntent.putExtra(MediaStore.EXTRA_OUTPUT, photoUri);
+            captureIntent.setClipData(ClipData.newRawUri("Terminote scan photo", photoUri));
+            captureIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            startActivityForResult(captureIntent, REQ_CAMERA_CAPTURE);
+        } catch (Exception error) {
+            notifyCameraResult(false, "Could not launch camera app.");
+        }
+    }
+
+    private void handleCameraCaptureResult(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK) {
+            notifyCameraResult(false, "Camera capture cancelled.");
+            return;
+        }
+        new Thread(() -> {
+            File photoFile = ApkUpdateProvider.getScanPhotoFile(MainActivity.this);
+            try {
+                Bitmap bitmap = null;
+                int rotationDegrees = 0;
+                if (photoFile.exists() && photoFile.length() > 0) {
+                    try {
+                        ExifInterface exif = new ExifInterface(photoFile.getAbsolutePath());
+                        int orient = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                        if (orient == ExifInterface.ORIENTATION_ROTATE_90) rotationDegrees = 90;
+                        else if (orient == ExifInterface.ORIENTATION_ROTATE_180) rotationDegrees = 180;
+                        else if (orient == ExifInterface.ORIENTATION_ROTATE_270) rotationDegrees = 270;
+                    } catch (Exception ignored) {
+                        rotationDegrees = 0;
+                    }
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(photoFile.getAbsolutePath(), bounds);
+                    int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+                    int sampleSize = 1;
+                    while (maxDim / sampleSize > 2048) sampleSize *= 2;
+                    BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+                    decodeOpts.inSampleSize = sampleSize;
+                    bitmap = BitmapFactory.decodeFile(photoFile.getAbsolutePath(), decodeOpts);
+                } else if (data != null && data.getExtras() != null) {
+                    Object thumb = data.getExtras().get("data");
+                    if (thumb instanceof Bitmap) bitmap = (Bitmap) thumb;
+                }
+
+                if (bitmap == null) {
+                    notifyCameraResult(false, "Could not read captured photo.");
+                    return;
+                }
+
+                if (rotationDegrees != 0) {
+                    Matrix matrix = new Matrix();
+                    matrix.postRotate(rotationDegrees);
+                    Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true);
+                    if (rotated != bitmap) bitmap.recycle();
+                    bitmap = rotated;
+                }
+
+                int maxSide = Math.max(bitmap.getWidth(), bitmap.getHeight());
+                if (maxSide > 1600) {
+                    float scale = 1600f / maxSide;
+                    int newW = Math.max(1, Math.round(bitmap.getWidth() * scale));
+                    int newH = Math.max(1, Math.round(bitmap.getHeight() * scale));
+                    Bitmap scaled = Bitmap.createScaledBitmap(bitmap, newW, newH, true);
+                    if (scaled != bitmap) bitmap.recycle();
+                    bitmap = scaled;
+                }
+
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 86, baos);
+                bitmap.recycle();
+                String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                notifyCameraResult(true, "data:image/jpeg;base64," + b64);
+            } catch (Exception error) {
+                notifyCameraResult(false, "Failed to process captured photo.");
+            } finally {
+                if (photoFile.exists()) photoFile.delete();
+            }
+        }).start();
+    }
+
+    private void runMlKitTextRecognition(String base64Jpeg) {
+        new Thread(() -> {
+            Bitmap bitmap = null;
+            try {
+                byte[] bytes = Base64.decode(base64Jpeg, Base64.DEFAULT);
+                bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (bitmap == null) {
+                    notifyOcrResult(false, "Could not decode image for OCR.");
+                    return;
+                }
+                final Bitmap finalBitmap = bitmap;
+                InputImage inputImage = InputImage.fromBitmap(finalBitmap, 0);
+                TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                recognizer.process(inputImage)
+                        .addOnSuccessListener(result -> {
+                            try {
+                                JSONArray blocksJson = new JSONArray();
+                                for (Text.TextBlock block : result.getTextBlocks()) {
+                                    JSONArray linesJson = new JSONArray();
+                                    for (Text.Line line : block.getLines()) {
+                                        JSONObject lineObj = new JSONObject();
+                                        lineObj.put("text", line.getText());
+                                        Rect box = line.getBoundingBox();
+                                        if (box != null && box.height() > 0) {
+                                            lineObj.put("height", box.height());
+                                        }
+                                        linesJson.put(lineObj);
+                                    }
+                                    JSONObject blockObj = new JSONObject();
+                                    blockObj.put("lines", linesJson);
+                                    blocksJson.put(blockObj);
+                                }
+                                notifyOcrResult(true, blocksJson.toString());
+                            } catch (Exception error) {
+                                notifyOcrResult(false, "Failed to format ML Kit result.");
+                            } finally {
+                                finalBitmap.recycle();
+                                recognizer.close();
+                            }
+                        })
+                        .addOnFailureListener(error -> {
+                            finalBitmap.recycle();
+                            recognizer.close();
+                            String msg = error.getMessage();
+                            notifyOcrResult(false, msg != null && !msg.isEmpty() ? msg : "On-device OCR failed.");
+                        });
+            } catch (Exception error) {
+                if (bitmap != null) bitmap.recycle();
+                notifyOcrResult(false, "On-device OCR error.");
+            }
+        }).start();
+    }
+
+    private void notifyCameraResult(boolean ok, String payload) {
+        String quoted = JSONObject.quote(payload == null ? "" : payload);
+        runOnUiThread(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "if(window.__terminoteCameraResult){window.__terminoteCameraResult(" + (ok ? "true" : "false") + "," + quoted + ");}",
+                        null
+                );
+            }
+        });
+    }
+
+    private void notifyOcrResult(boolean ok, String payload) {
+        String quoted = JSONObject.quote(payload == null ? "" : payload);
+        runOnUiThread(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "if(window.__terminoteOcrResult){window.__terminoteOcrResult(" + (ok ? "true" : "false") + "," + quoted + ");}",
+                        null
+                );
+            }
+        });
     }
 }

@@ -2,11 +2,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   bytesToBase64,
+  canCaptureNativeCamera,
   canInstallNativeApkUpdate,
+  canRecognizeNativeText,
+  captureNativeCameraPhoto,
   fetchNativeUpdateManifest,
   getApkDownloadPageUrl,
   GITHUB_PAGES_DOWNLOAD_URL,
   isAndroidApp,
+  recognizeNativeImageText,
   registerAndroidBackHandler,
   saveDownloadedFile,
   setNativeScreenOrientation,
@@ -114,5 +118,35 @@ describe('nativeBridge', () => {
 
     delete window.TerminoteNative
     expect(setNativeScreenOrientation('landscape')).toBe(false)
+  })
+
+  it('invokes native camera capture and ML Kit text recognition preserving bridge receiver', async () => {
+    const bridge = {
+      captureCameraPhoto(this: unknown) {
+        if (this !== bridge) throw new TypeError('Illegal invocation')
+        setTimeout(() => window.__terminoteCameraResult?.(true, 'data:image/jpeg;base64,ZmFrZQ=='), 0)
+        return true
+      },
+      recognizeImageText(this: unknown, base64: string) {
+        if (this !== bridge) throw new TypeError('Illegal invocation')
+        setTimeout(
+          () =>
+            window.__terminoteOcrResult?.(
+              true,
+              JSON.stringify([{ lines: [{ text: `read:${base64.slice(0, 4)}`, height: 24 }] }]),
+            ),
+          0,
+        )
+        return true
+      },
+    }
+    window.TerminoteNative = bridge
+
+    expect(canCaptureNativeCamera()).toBe(true)
+    expect(canRecognizeNativeText()).toBe(true)
+    await expect(captureNativeCameraPhoto()).resolves.toBe('data:image/jpeg;base64,ZmFrZQ==')
+    await expect(recognizeNativeImageText('ABCD1234')).resolves.toEqual([
+      { lines: [{ text: 'read:ABCD', height: 24 }] },
+    ])
   })
 })

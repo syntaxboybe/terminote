@@ -3,6 +3,7 @@ import type { ChangeEvent, CSSProperties, DragEvent, FormEvent, InputHTMLAttribu
 import './App.css'
 import './mobile.css'
 import './sketch.css'
+import './scan.css'
 import './theme-overrides.css'
 import './theme-picker-overrides.css'
 import { mergeNotes } from './backup'
@@ -27,6 +28,7 @@ import { syncThemeFavicon } from './brandLogoTheme'
 import SlideDeck from './SlideDeck'
 import SketchModal from './SketchModal'
 import type { SketchSavePayload } from './SketchModal'
+import ScanModal from './ScanModal'
 import SyncModal from './SyncModal'
 import type { SyncMode } from './SyncModal'
 import ImportModal from './ImportModal'
@@ -261,6 +263,10 @@ function App() {
     editingImageId?: string
     insertAt?: { start: number; end: number }
   } | null>(null)
+  const [scanTarget, setScanTarget] = useState<{
+    noteId: string
+    insertAt?: { start: number; end: number }
+  } | null>(null)
   const [updateReady, setUpdateReady] = useState(false)
   const [mobileApkUpdate, setMobileApkUpdate] = useState<AvailableMobileUpdate | null>(null)
   const [mobileUpdatePromptOpen, setMobileUpdatePromptOpen] = useState(false)
@@ -299,7 +305,7 @@ function App() {
     }
     return null
   }, [mobileApkUpdate, updateReady])
-  const isSafeToAutoUpdate = !isMobile && saveState === 'saved' && !confirmation && !renameTarget && !newFolderOpen && !keybindHelp && !syncModalOpen && !presentingState && !sketchTarget && !mobileUpdatePromptOpen
+  const isSafeToAutoUpdate = !isMobile && saveState === 'saved' && !confirmation && !renameTarget && !newFolderOpen && !keybindHelp && !syncModalOpen && !presentingState && !sketchTarget && !scanTarget && !mobileUpdatePromptOpen
   const registerEditorHandle = useCallback((paneId: string, handle: EditorPaneHandle | null) => {
     if (handle) editorHandlesRef.current.set(paneId, handle)
     else editorHandlesRef.current.delete(paneId)
@@ -318,6 +324,7 @@ function App() {
       if (pendingImport) { setPendingImport(null); return true }
       if (mobileUpdatePromptOpen) { setMobileUpdatePromptOpen(false); return true }
       if (sketchTarget) { setSketchTarget(null); return true }
+      if (scanTarget) { setScanTarget(null); return true }
       if (presentingState) { setPresentingState(null); return true }
       if (confirmation) { setConfirmation(null); return true }
       if (renameTarget) { setRenameTarget(null); return true }
@@ -327,7 +334,7 @@ function App() {
       if (changelogOpen) { setChangelogOpen(false); return true }
       return false
     })
-  }, [pendingImport, mobileUpdatePromptOpen, sketchTarget, presentingState, confirmation, renameTarget, newFolderOpen, syncModalOpen, keybindHelp, changelogOpen])
+  }, [pendingImport, mobileUpdatePromptOpen, sketchTarget, scanTarget, presentingState, confirmation, renameTarget, newFolderOpen, syncModalOpen, keybindHelp, changelogOpen])
 
   const runMobileUpdateCheck = useCallback(async (manual: boolean) => {
     if (manual) setMobileUpdateStatus({ state: 'checking' })
@@ -1010,7 +1017,7 @@ function App() {
 
   const globalKeyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
   globalKeyHandlerRef.current = (event: KeyboardEvent) => {
-    const anyModalOpen = Boolean(confirmation || keybindHelp || renameTarget || newFolderOpen || syncModalOpen || presentingState || sketchTarget || pendingImport)
+    const anyModalOpen = Boolean(confirmation || keybindHelp || renameTarget || newFolderOpen || syncModalOpen || presentingState || sketchTarget || scanTarget || pendingImport)
     if (changelogOpen && !anyModalOpen) {
       const codeKeys: Record<string, string> = { KeyR: 'r' }
       const nonAsciiLetter = !/^[a-z]$/i.test(event.key)
@@ -2142,6 +2149,47 @@ function App() {
     setSketchTarget(null)
   }
 
+  async function handleInsertScan(payload: { markdown: string; photoDataUrl?: string }) {
+    if (!scanTarget) return
+    const targetNoteId = scanTarget.noteId
+    const insertAt = scanTarget.insertAt
+    let finalSnippet = payload.markdown.trim()
+
+    if (payload.photoDataUrl) {
+      const id = `scan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+      const safeName = `${safeFileSegment('scan')}.jpg`
+      let byteLength = payload.photoDataUrl.length
+      try {
+        const decoded = dataUrlToBytes(payload.photoDataUrl)
+        if (decoded) byteLength = decoded.byteLength
+      } catch {
+        // Fallback to string length.
+      }
+      const stored: StoredImage = {
+        id,
+        name: safeName,
+        mimeType: 'image/jpeg',
+        dataUrl: payload.photoDataUrl,
+        size: Math.max(1, byteLength),
+        createdAt: Date.now(),
+      }
+      await putImages([stored])
+      setImages((current) => ({ ...current, [stored.id]: stored }))
+      finalSnippet = `${finalSnippet}\n\n${formatImageMarkdown('scan', stored.id)}`
+    }
+
+    setNotes((all) =>
+      all.map((item) => {
+        if (item.id !== targetNoteId) return item
+        const start = insertAt ? insertAt.start : item.body.length
+        const end = insertAt ? insertAt.end : item.body.length
+        const { body } = insertImageMarkdown(item.body, start, end, finalSnippet)
+        return { ...item, body, updatedAt: Date.now() }
+      }),
+    )
+    setScanTarget(null)
+  }
+
   function handleRemoveImageFromNote(noteId: string, ref: MarkdownImageRef) {
     const target = notes.find((note) => note.id === noteId)
     if (!target) return
@@ -2733,6 +2781,7 @@ function App() {
         onAddImages={handleAddImages}
         onRemoveImageFromNote={handleRemoveImageFromNote}
         onOpenSketch={(noteId, options) => setSketchTarget({ noteId, ...options })}
+        onOpenScan={(noteId, options) => setScanTarget({ noteId, ...options })}
         onDeleteNote={requestDeleteNote}
         onToggleNoteHidden={toggleNoteHidden}
         onExportMarkdown={exportMarkdownNote}
@@ -2870,6 +2919,7 @@ function App() {
           onAddImages={handleAddImages}
           onRemoveImageFromNote={handleRemoveImageFromNote}
           onOpenSketch={(noteId, options) => setSketchTarget({ noteId, ...options })}
+        onOpenScan={(noteId, options) => setScanTarget({ noteId, ...options })}
           onRetrySave={() => { const result = persistNotes(localStorage, STORAGE_KEY, notes); setSaveState(result.ok ? 'saved' : 'error') }}
           onOpenSyncModal={() => setSyncModalOpen(true)}
         />
@@ -2968,6 +3018,12 @@ function App() {
           />
         )
       })()}
+      {scanTarget && (
+        <ScanModal
+          onCancel={() => setScanTarget(null)}
+          onInsert={handleInsertScan}
+        />
+      )}
       {presentingState && (() => {
         const deckNotes = presentingState.noteIds
           .map((id) => notes.find((item) => item.id === id && item.deletedAt === undefined))

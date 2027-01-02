@@ -1,13 +1,13 @@
 {
   "version": "0.1.0-beta.10",
-  "buildId": "20270102090405",
+  "buildId": "20270102110954",
   "packageId": "com.syntaxboybe.terminote",
   "minAndroid": "Android 7.0+ (API 24)",
   "fileName": "terminote-android.apk",
   "apkUrl": "https://syntaxboybe.github.io/terminote/terminote-android.apk",
   "mirrorUrl": "https://github.com/syntaxboybe/terminote/releases/latest/download/terminote-android.apk",
   "releaseUrl": "https://github.com/syntaxboybe/terminote/releases",
-  "sizeBytes": 377344,
-  "sha256": "13fbc9f45804bc3f7db58a341a5ac7b06d0836eeb5ce0aa850162e260022f45b",
+  "sizeBytes": 1194640,
+  "sha256": "589a744ceba539b4cfd9e31959c213177f60ced7a60ccb09b9e2c0d1c92041c6",
   "publishedAt": "2027-01-02"
 }

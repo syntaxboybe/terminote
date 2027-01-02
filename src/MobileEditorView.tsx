@@ -37,6 +37,7 @@ type MobileEditorViewProps = {
   onAddImages: (files: File[]) => Promise<{ added: StoredImage[]; errors: string[] }>
   onRemoveImageFromNote: (noteId: string, ref: MarkdownImageRef) => void
   onOpenSketch?: (noteId: string, options?: { editingImageId?: string; insertAt?: { start: number; end: number } }) => void
+  onOpenScan?: (noteId: string, options?: { insertAt?: { start: number; end: number } }) => void
   onSelectTag: (tag: string) => void
   onRetrySave: () => void
 }
@@ -62,6 +63,7 @@ export default function MobileEditorView({
   onAddImages,
   onRemoveImageFromNote,
   onOpenSketch,
+  onOpenScan,
   onSelectTag,
   onRetrySave,
 }: MobileEditorViewProps) {
@@ -488,6 +490,19 @@ export default function MobileEditorView({
                   }}
                 >
                   [draw]
+                </button>
+              )}
+              {onOpenScan && (
+                <button
+                  type="button"
+                  aria-label="Scan handwritten note"
+                  onClick={() => {
+                    const el = bodyRef.current
+                    const insertAt = el ? { start: el.selectionStart, end: el.selectionEnd } : undefined
+                    onOpenScan(note.id, { insertAt })
+                  }}
+                >
+                  [scan]
                 </button>
               )}
               <input

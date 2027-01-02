@@ -57,5 +57,6 @@ android {
 }
 
 dependencies {
-    // Zero external dependencies — pure Android Framework Activity + WebView keeps APK < 300 KB.
+    // Unbundled Play Services ML Kit Text Recognition (model stays in Play Services, keeps APK small & offline-ready).
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.1'
 }

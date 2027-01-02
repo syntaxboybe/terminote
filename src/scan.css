@@ -1,0 +1,249 @@
+/* Handwritten Scan-to-Markdown modal (flat terminal aesthetic, zero shadows) */
+
+.scan-modal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  width: min(640px, 100%);
+  max-height: min(92dvh, calc(100dvh - 24px));
+  padding: 20px;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: none;
+  overflow: hidden;
+  outline: none;
+}
+
+.scan-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.scan-modal-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+}
+
+.scan-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.scan-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+}
+
+.scan-capture-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scan-engine-tabs,
+.scan-settings-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--black);
+}
+
+.scan-engine-tabs button,
+.scan-settings-tabs button {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.scan-engine-tabs button.active,
+.scan-settings-tabs button.active {
+  border-color: var(--green-dim);
+  background: var(--panel-2);
+  color: var(--green);
+  font-weight: 700;
+}
+
+.scan-settings-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+}
+
+.scan-settings-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.scan-dropzone {
+  display: grid;
+  gap: 6px;
+  padding: 18px 14px;
+  border: 1px dashed var(--line-bright);
+  border-radius: var(--radius);
+  background: var(--black);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.scan-dropzone p {
+  margin: 0;
+}
+
+.scan-dropzone span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.scan-preview-card {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--black);
+}
+
+.scan-preview-frame {
+  display: grid;
+  place-items: center;
+  max-height: 220px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.scan-preview-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+}
+
+.scan-preview-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scan-preview-tools .primary-button {
+  margin-left: auto;
+}
+
+.scan-status {
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--green-dim);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--green) 10%, var(--black));
+  color: var(--green);
+  font-size: 11px;
+}
+
+.scan-result-box {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--black);
+}
+
+.scan-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scan-engine-badge {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.scan-markdown-input {
+  width: 100%;
+  min-height: 150px;
+  padding: 10px;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+}
+
+.scan-markdown-input:focus {
+  border-color: var(--green);
+}
+
+.scan-markdown-preview {
+  min-height: 120px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: 13px;
+}
+
+.scan-attach-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.scan-attach-toggle input {
+  accent-color: var(--green);
+}
+
+@media (max-width: 640px) {
+  .scan-modal {
+    padding: 14px;
+  }
+
+  .scan-markdown-input {
+    font-size: 16px;
+  }
+
+  .scan-preview-tools .primary-button {
+    margin-left: 0;
+    width: 100%;
+  }
+}

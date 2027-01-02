@@ -106,6 +106,7 @@ type MobileWorkspaceProps<T extends string> = {
   onAddImages: (files: File[]) => Promise<{ added: StoredImage[]; errors: string[] }>
   onRemoveImageFromNote: (noteId: string, ref: MarkdownImageRef) => void
   onOpenSketch?: (noteId: string, options?: { editingImageId?: string; insertAt?: { start: number; end: number } }) => void
+  onOpenScan?: (noteId: string, options?: { insertAt?: { start: number; end: number } }) => void
   onRetrySave: () => void
   onOpenSyncModal: () => void
 }
@@ -186,6 +187,7 @@ export default function MobileWorkspace<T extends string>({
   onAddImages,
   onRemoveImageFromNote,
   onOpenSketch,
+  onOpenScan,
   onRetrySave,
   onOpenSyncModal,
 }: MobileWorkspaceProps<T>) {
@@ -434,6 +436,7 @@ export default function MobileWorkspace<T extends string>({
           onAddImages={onAddImages}
           onRemoveImageFromNote={onRemoveImageFromNote}
           onOpenSketch={onOpenSketch}
+          onOpenScan={onOpenScan}
           onSelectTag={(tag) => openTagInNotes(tag)}
           onRetrySave={onRetrySave}
         />

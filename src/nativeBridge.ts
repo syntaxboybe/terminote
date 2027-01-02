@@ -1,3 +1,5 @@
+import type { OcrBlock } from './ocrMarkdown'
+
 export type NativeUpdateState = 'downloading' | 'installing' | 'permission' | 'error'
 export type ScreenOrientationMode = 'portrait' | 'landscape' | 'auto'
 
@@ -7,6 +9,8 @@ export type TerminoteNativeApi = {
   installApkUpdate?: (apkUrl: string, expectedSha256: string) => boolean
   fetchUpdateManifest?: (manifestUrl: string) => string
   setScreenOrientation?: (mode: ScreenOrientationMode) => boolean
+  captureCameraPhoto?: () => boolean
+  recognizeImageText?: (base64Jpeg: string) => boolean
 }
 
 declare global {
@@ -14,6 +18,8 @@ declare global {
     TerminoteNative?: TerminoteNativeApi
     __terminoteHandleBack?: () => boolean
     __terminoteUpdateStatus?: (state: NativeUpdateState, detail?: string) => void
+    __terminoteCameraResult?: (ok: boolean, payload: string) => void
+    __terminoteOcrResult?: (ok: boolean, payload: string) => void
   }
 }
 
@@ -83,6 +89,103 @@ export function setNativeScreenOrientation(mode: ScreenOrientationMode): boolean
     }
   }
   return false
+}
+
+export function canCaptureNativeCamera(): boolean {
+  if (typeof window === 'undefined') return false
+  return typeof window.TerminoteNative?.captureCameraPhoto === 'function'
+}
+
+export function captureNativeCameraPhoto(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined') {
+      reject(new Error('Camera unavailable outside browser.'))
+      return
+    }
+    const nativeBridge = window.TerminoteNative
+    if (!nativeBridge || typeof nativeBridge.captureCameraPhoto !== 'function') {
+      reject(new Error('Native Android camera bridge unavailable.'))
+      return
+    }
+    const timer = window.setTimeout(() => {
+      delete window.__terminoteCameraResult
+      reject(new Error('Camera capture timed out.'))
+    }, 120_000)
+
+    window.__terminoteCameraResult = (ok: boolean, payload: string) => {
+      window.clearTimeout(timer)
+      delete window.__terminoteCameraResult
+      if (ok && payload) {
+        resolve(payload)
+      } else {
+        reject(new Error(payload || 'Camera capture cancelled.'))
+      }
+    }
+
+    try {
+      const started = Boolean(nativeBridge.captureCameraPhoto())
+      if (!started) {
+        window.clearTimeout(timer)
+        delete window.__terminoteCameraResult
+        reject(new Error('Could not launch Android camera.'))
+      }
+    } catch (error) {
+      window.clearTimeout(timer)
+      delete window.__terminoteCameraResult
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
+  })
+}
+
+export function canRecognizeNativeText(): boolean {
+  if (typeof window === 'undefined') return false
+  return typeof window.TerminoteNative?.recognizeImageText === 'function'
+}
+
+export function recognizeNativeImageText(base64Jpeg: string): Promise<OcrBlock[]> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined') {
+      reject(new Error('Native OCR unavailable outside browser.'))
+      return
+    }
+    const nativeBridge = window.TerminoteNative
+    if (!nativeBridge || typeof nativeBridge.recognizeImageText !== 'function') {
+      reject(new Error('Native Android OCR bridge unavailable.'))
+      return
+    }
+    const timer = window.setTimeout(() => {
+      delete window.__terminoteOcrResult
+      reject(new Error('On-device OCR timed out.'))
+    }, 45_000)
+
+    window.__terminoteOcrResult = (ok: boolean, payload: string) => {
+      window.clearTimeout(timer)
+      delete window.__terminoteOcrResult
+      if (!ok) {
+        reject(new Error(payload || 'On-device OCR failed.'))
+        return
+      }
+      try {
+        const parsed = JSON.parse(payload) as OcrBlock[]
+        resolve(Array.isArray(parsed) ? parsed : [])
+      } catch {
+        reject(new Error('Invalid OCR payload from Android ML Kit.'))
+      }
+    }
+
+    try {
+      const started = Boolean(nativeBridge.recognizeImageText(base64Jpeg))
+      if (!started) {
+        window.clearTimeout(timer)
+        delete window.__terminoteOcrResult
+        reject(new Error('Could not start on-device OCR.'))
+      }
+    } catch (error) {
+      window.clearTimeout(timer)
+      delete window.__terminoteOcrResult
+      reject(error instanceof Error ? error : new Error(String(error)))
+    }
+  })
 }
 
 export function canInstallNativeApkUpdate(): boolean {

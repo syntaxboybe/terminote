@@ -42,6 +42,7 @@ type EditorPaneProps = {
   onAddImages: (files: File[]) => Promise<{ added: StoredImage[]; errors: string[] }>
   onRemoveImageFromNote: (noteId: string, ref: MarkdownImageRef) => void
   onOpenSketch?: (noteId: string, options?: { editingImageId?: string; insertAt?: { start: number; end: number } }) => void
+  onOpenScan?: (noteId: string, options?: { insertAt?: { start: number; end: number } }) => void
   onDeleteNote: (noteId: string) => void
   onToggleNoteHidden: (noteId: string) => void
   onExportMarkdown: (note: Note) => void
@@ -70,6 +71,7 @@ export default function EditorPane({
   onAddImages,
   onRemoveImageFromNote,
   onOpenSketch,
+  onOpenScan,
   onDeleteNote,
   onToggleNoteHidden,
   onExportMarkdown,
@@ -476,6 +478,21 @@ export default function EditorPane({
                   }}
                 >
                   [draw]
+                </button>
+              )}
+              {onOpenScan && (
+                <button
+                  type="button"
+                  className="editor-image-button"
+                  data-tooltip="Scan handwritten note to Markdown"
+                  aria-label="Scan handwritten note"
+                  onClick={() => {
+                    const el = bodyInputRef.current
+                    const insertAt = el ? { start: el.selectionStart, end: el.selectionEnd } : undefined
+                    onOpenScan(note.id, { insertAt })
+                  }}
+                >
+                  [scan]
                 </button>
               )}
               <input
