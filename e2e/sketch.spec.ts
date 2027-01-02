@@ -75,6 +75,7 @@ test('mobile editor (390x844): draw sketch fullscreen with zero horizontal overf
 
   const page = await context.newPage()
   await page.goto(baseURL!)
+  await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('button', { name: '[notes]' }).click()
 
   // Tap empty note -> opens directly in mobile Edit mode
   await page.getByText('Mobile Doodle').click()

@@ -22,27 +22,17 @@ export default function Changelog({ version }: ChangelogProps) {
           <h2>v{version} <span>Beta 10</span></h2>
           <time dateTime="2027-01-02">January 2, 2027</time>
         </div>
-        <p>January 2, 2027 beta of Terminote: GitHub Releases APK download tracking &amp; live stats, bundled offline &amp; dynamic monospace fonts for web and mobile APK, focused TUI pane border &amp; notched pane labels on mobile, clean extensionless /download/ URL, scrollable keyboard shortcuts modal, and a cleaner folders sidebar.</p>
-        <ul>
-          <li>Added GitHub Releases APK download tracking &amp; stats on /download/ (live total badge, [by version] breakdown, offline localStorage fallback, deduplicated beacon for GitHub Pages clicks, native in-app update counting, Shields.io README badge, and node scripts/apk-stats.mjs CLI).</li>
-          <li>Fixed dynamic font switching across web, PWA, /download/, Sketchpad, and offline Android APK by bundling 5 compact open-source Latin .woff2 presets (~111 KB: JetBrains Mono, IBM Plex Mono, Fira Code, Cascadia Code, Hack), dynamically loading Iosevka &amp; custom Google Fonts, syncing --app-font-family/--font-mono, and inheriting fonts on code/pre/kbd elements.</li>
-          <li>Added focused TUI pane border &amp; floating notched pane labels ([notes], [board], [folders], [tags], [trash], [releases], [editor], [preview]) on mobile matching desktop across all 7 themes.</li>
-          <li>Moved the Android APK download page to clean extensionless /download/ with automatic redirect from legacy /download.html so existing bookmarks, QR codes, and installed APKs never 404.</li>
-          <li>Removed redundant FOLDERS label inside the desktop [folders] pane and fixed the Keyboard shortcuts modal cropping on shorter screens with a pinned header/[close] footer and scrollable shortcut list.</li>
-        </ul>
-      </article>
-      <article className="changelog-release">
-        <div className="changelog-release-heading">
-          <h2>v0.1.0-beta.9 <span>Beta 9</span></h2>
-          <time dateTime="2027-01-02">January 2, 2027</time>
-        </div>
-        <p>January 2, 2027 beta of Terminote: unified cross-device Import &amp; Export with full folder support, mobile touch drag &amp; drop for notes, board, and folders, folder &amp; note title duplication guards, global case- &amp; accent-insensitive Search &amp; Edit/Preview Find, Catppuccin Mocha default palette, and Android APK updater &amp; file-picker fixes.</p>
+        <p>January 2, 2027 beta of Terminote: unified cross-device Import &amp; Export with full folder support, mobile touch drag &amp; drop, folder &amp; note duplication guards, global case- &amp; accent-insensitive Search &amp; Find, GitHub Releases APK download tracking, bundled offline &amp; dynamic monospace fonts, focused mobile TUI pane frames, Catppuccin Mocha default palette, extensionless /download/ URL, and Android APK &amp; UI fixes.</p>
         <ul>
           <li>Unified cross-device Import &amp; Export ([export all data] &amp; [import data]) across web, mobile, and Android APK: exports one lossless + readable Markdown .zip preserving empty folders, nested subfolders, folder order, hidden folders, trashed notes, images &amp; re-editable sketches, and theme/font/radius preferences, plus per-folder [export folder], desktop [import folder], and a flat in-app Import Modal ([merge data] / [replace all]).</li>
           <li>Added full mobile touch drag &amp; drop across Notes, Mobile Kanban Board, and Folders: instant drag via [::] handles or 250ms long-press with edge auto-scroll, floating flat ghost, PINNED ↔ RECENT cross-drag, live folder drop strip ([unfiled] + folders) to file notes, Board status-tab drops, and 3-zone folder reordering/nesting (plus drop on All notes to promote to root).</li>
           <li>Added case-insensitive duplication guards for folder names (per-parent live inline errors in Create/Rename modals &amp; tree collision checks) and active note titles (per-folder live warning, 1-tap [use "Title (2)"] quick-fix, blur auto-dedupe, and automatic deduplication on folder move &amp; Trash restore).</li>
           <li>Upgraded global Search &amp; in-note Find across web and mobile to full case- &amp; accent-insensitive multi-word matching globally across all folders with relevance ranking, highlighted mobile cards, search bars in Mobile [folders] &amp; [tags], and Edit + Preview [find] with live &lt;mark&gt; highlights.</li>
-          <li>Set Catppuccin Mocha as the default palette across web, /download.html, PWA manifest, and Android launch splash/system bars, and swapped mobile bottom nav order to [folders] · [notes] · [new] · [tags] · [trash].</li>
+          <li>Added GitHub Releases APK download tracking &amp; stats on /download/ (live total badge, [by version] breakdown, offline localStorage fallback, deduplicated beacon for GitHub Pages clicks, native in-app update counting, Shields.io README badge, and node scripts/apk-stats.mjs CLI).</li>
+          <li>Fixed dynamic font switching across web, PWA, /download/, Sketchpad, and offline Android APK by bundling 5 compact open-source Latin .woff2 presets (~111 KB: JetBrains Mono, IBM Plex Mono, Fira Code, Cascadia Code, Hack), dynamically loading Iosevka &amp; custom Google Fonts, syncing --app-font-family/--font-mono, and inheriting fonts on code/pre/kbd elements.</li>
+          <li>Added focused TUI pane border &amp; floating notched pane labels ([notes], [board], [folders], [tags], [trash], [releases], [editor], [preview]) on mobile matching desktop across all 7 themes.</li>
+          <li>Set Catppuccin Mocha as the default palette across web, /download/, PWA manifest, and Android launch splash/system bars; swapped mobile bottom nav order to [folders] · [notes] · [new] · [tags] · [trash] and made mobile always start on [folders] on launch.</li>
+          <li>Moved the Android APK download page to clean extensionless /download/ with automatic redirect from legacy /download.html, removed the redundant FOLDERS label inside desktop [folders], and fixed Keyboard shortcuts modal cropping with a scrollable shortcut list.</li>
           <li>Fixed Android APK in-app updater bridge receiver binding, Android DocumentsUI/MIUI file-picker MIME filters for .zip/.json/.md, and added timeout + raw.githubusercontent.com mirror fallback + native manifest fetcher with live diagnostics.</li>
         </ul>
       </article>

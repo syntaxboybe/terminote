@@ -76,7 +76,12 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     expect(within(nav).getByRole('button', { name: '[tags]' })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: '[trash]' })).toBeTruthy()
 
-    // Focused TUI pane frame & notched label on Notes screen
+    // Mobile starts on [folders] menu with focused TUI pane frame & notched label
+    expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[folders]')
+    expect(within(nav).getByRole('button', { name: '[folders]' }).getAttribute('aria-current')).toBe('page')
+
+    // Switch to [notes] tab and verify focused TUI pane frame & notched label
+    fireEvent.click(within(nav).getByRole('button', { name: '[notes]' }))
     expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[notes]')
 
     // PINNED and RECENT groups with 1-line excerpt
@@ -122,7 +127,10 @@ describe('MobileWorkspace shell (<= 900px)', () => {
   it('supports Folders, Tags filtering, tabbed Board status move, and Settings bottom sheet -> SyncModal', async () => {
     render(<App />)
 
-    // Switch to Board view and move Daily log from Active -> Doing (in-progress)
+    // Starts on [folders] tab; switch to [notes] -> Board view and move Daily log from Active -> Doing (in-progress)
+    const nav = screen.getByRole('navigation', { name: 'Mobile navigation' })
+    expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[folders]')
+    fireEvent.click(within(nav).getByRole('button', { name: '[notes]' }))
     fireEvent.click(screen.getByRole('button', { name: 'Board view' }))
     expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[board]')
     expect(screen.getByRole('tablist', { name: 'Board status columns' })).toBeTruthy()
@@ -131,7 +139,6 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[notes]')
 
     // Switch to Tags tab and tap #mobile -> filters Notes to Mobile roadmap only
-    const nav = screen.getByRole('navigation', { name: 'Mobile navigation' })
     fireEvent.click(within(nav).getByRole('button', { name: '[tags]' }))
     expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[tags]')
     expect(screen.getByText('#mobile')).toBeTruthy()
@@ -272,6 +279,7 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     ]))
     localStorage.setItem('terminote.folders.v1', JSON.stringify(['Projects', 'Personal']))
     render(<App />)
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Mobile navigation' })).getByRole('button', { name: '[notes]' }))
 
     // Mock card rects for jsdom hit-testing: Alpha (y 100..160), Beta (y 170..230)
     const alphaCard = document.querySelector<HTMLElement>('[data-drop-note-id="n-a"]')!
@@ -329,6 +337,7 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     ]))
     localStorage.setItem('terminote.folders.v1', JSON.stringify(['Projects', 'Personal']))
     render(<App />)
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Mobile navigation' })).getByRole('button', { name: '[notes]' }))
 
     // Open Draft in mobile editor (empty body -> edit mode) and type duplicate title "plan"
     fireEvent.click(screen.getByText('Draft'))

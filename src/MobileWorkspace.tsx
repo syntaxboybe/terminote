@@ -189,7 +189,7 @@ export default function MobileWorkspace<T extends string>({
   onRetrySave,
   onOpenSyncModal,
 }: MobileWorkspaceProps<T>) {
-  const [screen, setScreen] = useState<MobileScreen>({ kind: 'tab', tab: folderFilter === 'Trash' ? 'trash' : 'notes' })
+  const [screen, setScreen] = useState<MobileScreen>({ kind: 'tab', tab: 'folders' })
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [sheet, setSheet] = useState<MobileSheet>('none')
   const [customRadiusDraft, setCustomRadiusDraft] = useState(String(radiusPx))
@@ -339,8 +339,8 @@ export default function MobileWorkspace<T extends string>({
         setTagFilter(null)
         return true
       }
-      if (screen.tab !== 'notes') {
-        setScreen({ kind: 'tab', tab: 'notes' })
+      if (screen.tab !== 'folders') {
+        setScreen({ kind: 'tab', tab: 'folders' })
         if (folderFilter === 'Trash') onSetFolderFilter('All notes')
         return true
       }

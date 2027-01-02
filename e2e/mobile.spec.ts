@@ -59,6 +59,11 @@ for (const viewport of [
     )
     for (const h of navHeights) expect(h).toBeGreaterThanOrEqual(44)
 
+    // Mobile starts on [folders] menu with focused TUI pane frame
+    await expect(page.locator('.m-pane-frame.pane-focused .m-pane-frame-label')).toHaveText('[folders]')
+    await expect(nav.getByRole('button', { name: '[folders]' })).toHaveAttribute('aria-current', 'page')
+    await nav.getByRole('button', { name: '[notes]' }).click()
+
     // PINNED & RECENT groups + search >= 16px
     await expect(page.getByText('PINNED')).toBeVisible()
     await expect(page.getByText('RECENT')).toBeVisible()
@@ -168,6 +173,7 @@ test('mobile shell (iPhone 390x844): long note body expands fully in fullscreen 
 
   const page = await context.newPage()
   await page.goto(baseURL!)
+  await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('button', { name: '[notes]' }).click()
 
   // Open note and switch to Edit tab
   await page.getByText('LGU MANTICAO PROPOSED ENHANCEMENTS').click()
@@ -234,6 +240,7 @@ test('mobile markdown preview & slide presentation adapt dynamically across port
 
     const page = await context.newPage()
     await page.goto(baseURL!)
+    await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('button', { name: '[notes]' }).click()
 
     // Open note in preview mode
     await page.locator('.m-note-title', { hasText: 'Mobile Architecture Deep Dive' }).click()
@@ -363,6 +370,7 @@ test('mobile shell (iPhone 390x844): drag & drop reorders notes, files note via 
   })
   const page = await context.newPage()
   await page.goto(baseURL!)
+  await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('button', { name: '[notes]' }).click()
 
   // Drag Beta note via [::] handle above Alpha note
   const betaHandle = page.getByRole('button', { name: 'Drag Beta note' })
