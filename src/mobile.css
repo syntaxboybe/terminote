@@ -81,6 +81,65 @@
   cursor: default;
 }
 
+.m-pane-frame {
+  --m-pane-bg: var(--list-bg);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 7px 6px 5px;
+  background: var(--black);
+}
+
+.m-pane-frame-sidebar {
+  --m-pane-bg: var(--sidebar-bg);
+}
+
+.m-pane-frame-list {
+  --m-pane-bg: var(--list-bg);
+}
+
+.m-pane-frame-editor {
+  --m-pane-bg: var(--editor-bg);
+}
+
+.m-pane-frame-changelog {
+  --m-pane-bg: var(--black);
+}
+
+.m-pane-frame-head {
+  position: absolute;
+  top: 0;
+  left: calc(15px + min(var(--radius), 8px));
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  height: 14px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.m-pane-frame-label {
+  margin: 0;
+  padding: 0 5px;
+  background: linear-gradient(to bottom, var(--black) 0 7px, var(--m-pane-bg) 7px 100%);
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.m-pane-frame > .m-content,
+.m-pane-frame > .m-editor-scroll {
+  border: 1px solid var(--green-dim);
+  border-radius: var(--radius);
+  background: var(--m-pane-bg);
+}
+
 .m-content {
   flex: 1 1 auto;
   min-height: 0;
@@ -741,7 +800,7 @@
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
-  background: var(--editor-bg);
+  background: var(--black);
 }
 
 .m-editor-top {

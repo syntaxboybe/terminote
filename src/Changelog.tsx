@@ -19,7 +19,21 @@ export default function Changelog({ version }: ChangelogProps) {
       </header>
       <article className="changelog-release">
         <div className="changelog-release-heading">
-          <h2>v{version} <span>Beta 9</span></h2>
+          <h2>v{version} <span>Beta 10</span></h2>
+          <time dateTime="2027-01-02">January 2, 2027</time>
+        </div>
+        <p>January 2, 2027 beta of Terminote: GitHub Releases APK download tracking &amp; live stats, bundled offline &amp; dynamic monospace fonts for web and mobile APK, focused TUI pane border &amp; notched pane labels on mobile, clean extensionless /download/ URL, scrollable keyboard shortcuts modal, and a cleaner folders sidebar.</p>
+        <ul>
+          <li>Added GitHub Releases APK download tracking &amp; stats on /download/ (live total badge, [by version] breakdown, offline localStorage fallback, deduplicated beacon for GitHub Pages clicks, native in-app update counting, Shields.io README badge, and node scripts/apk-stats.mjs CLI).</li>
+          <li>Fixed dynamic font switching across web, PWA, /download/, Sketchpad, and offline Android APK by bundling 5 compact open-source Latin .woff2 presets (~111 KB: JetBrains Mono, IBM Plex Mono, Fira Code, Cascadia Code, Hack), dynamically loading Iosevka &amp; custom Google Fonts, syncing --app-font-family/--font-mono, and inheriting fonts on code/pre/kbd elements.</li>
+          <li>Added focused TUI pane border &amp; floating notched pane labels ([notes], [board], [folders], [tags], [trash], [releases], [editor], [preview]) on mobile matching desktop across all 7 themes.</li>
+          <li>Moved the Android APK download page to clean extensionless /download/ with automatic redirect from legacy /download.html so existing bookmarks, QR codes, and installed APKs never 404.</li>
+          <li>Removed redundant FOLDERS label inside the desktop [folders] pane and fixed the Keyboard shortcuts modal cropping on shorter screens with a pinned header/[close] footer and scrollable shortcut list.</li>
+        </ul>
+      </article>
+      <article className="changelog-release">
+        <div className="changelog-release-heading">
+          <h2>v0.1.0-beta.9 <span>Beta 9</span></h2>
           <time dateTime="2027-01-02">January 2, 2027</time>
         </div>
         <p>January 2, 2027 beta of Terminote: unified cross-device Import &amp; Export with full folder support, mobile touch drag &amp; drop for notes, board, and folders, folder &amp; note title duplication guards, global case- &amp; accent-insensitive Search &amp; Edit/Preview Find, Catppuccin Mocha default palette, and Android APK updater &amp; file-picker fixes.</p>

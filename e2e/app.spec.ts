@@ -57,7 +57,7 @@ test('changelog page shows the beta version and returns to notes', async ({ brow
   const page = await context.newPage()
   await page.goto(baseURL!)
   await page.getByRole('button', { name: 'Open changelog' }).click()
-  await expect(page.getByRole('heading', { name: 'Terminote v0.1.0-beta.9' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Terminote v0.1.0-beta.10' })).toBeVisible()
   await expect(page.getByText('December 25 beta of Terminote: single-note & folder slide presentations, TUI pane frames, dynamic corner radius (default squared), fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source release.')).toBeVisible()
   await page.getByRole('button', { name: 'Back to notes' }).click()
   await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('Base note')
@@ -220,6 +220,88 @@ test('Sync & Agent Bridge modal never overflows horizontally on Claude Code or C
     expect(overflow.maxCopyRightDiff).toBeLessThanOrEqual(0)
     expect(overflow.tabRightDiff).toBeLessThanOrEqual(0)
   }
+
+  await context.close()
+})
+
+test('keyboard shortcuts modal stays inside viewport and scrolls its shortcut list without cropping [close]', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  const page = await context.newPage()
+  await page.goto(baseURL!)
+
+  await page.getByRole('button', { name: 'Keyboard shortcuts' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+  await expect(dialog).toBeVisible()
+
+  const geometry = await dialog.evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    const list = el.querySelector<HTMLElement>('.keybind-list')
+    const closeRect = el.querySelector<HTMLElement>('.modal-actions button')?.getBoundingClientRect()
+    return {
+      top: rect.top,
+      bottom: rect.bottom,
+      left: rect.left,
+      right: rect.right,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      closeBottom: closeRect ? closeRect.bottom : 0,
+      closeTop: closeRect ? closeRect.top : 0,
+      listScrollHeight: list ? list.scrollHeight : 0,
+      listClientHeight: list ? list.clientHeight : 0,
+      listScrollWidth: list ? list.scrollWidth : 0,
+      listClientWidth: list ? list.clientWidth : 0,
+    }
+  })
+
+  expect(geometry.top).toBeGreaterThanOrEqual(0)
+  expect(geometry.bottom).toBeLessThanOrEqual(geometry.viewportHeight)
+  expect(geometry.left).toBeGreaterThanOrEqual(0)
+  expect(geometry.right).toBeLessThanOrEqual(geometry.viewportWidth)
+  expect(geometry.closeTop).toBeGreaterThanOrEqual(0)
+  expect(geometry.closeBottom).toBeLessThanOrEqual(geometry.viewportHeight)
+  expect(geometry.listScrollWidth).toBeLessThanOrEqual(geometry.listClientWidth + 1)
+  expect(geometry.listScrollHeight).toBeGreaterThan(geometry.listClientHeight)
+
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+  await context.close()
+})
+
+test('font picker dynamically loads bundled @font-face presets and applies them across body and code elements', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  await seed(context)
+  const page = await context.newPage()
+  await page.goto(baseURL!)
+
+  // Select IBM Plex Mono and verify both CSS fontFamily and real loaded @font-face
+  await page.getByRole('button', { name: 'Choose font' }).click()
+  await page.getByRole('menuitem', { name: 'IBM Plex Mono' }).click()
+  await page.evaluate(async () => {
+    await document.fonts.load('16px "IBM Plex Mono"')
+    await document.fonts.ready
+  })
+  const ibm = await page.evaluate(() => ({
+    bodyFont: getComputedStyle(document.body).fontFamily,
+    kbdFont: getComputedStyle(document.querySelector('button')!).fontFamily,
+    loaded: document.fonts.check('16px "IBM Plex Mono"'),
+  }))
+  expect(ibm.bodyFont).toContain('IBM Plex Mono')
+  expect(ibm.kbdFont).toContain('IBM Plex Mono')
+  expect(ibm.loaded).toBe(true)
+
+  // Switch to Fira Code and confirm dynamic switch + real loaded @font-face
+  await page.getByRole('button', { name: 'Choose font' }).click()
+  await page.getByRole('menuitem', { name: 'Fira Code' }).click()
+  await page.evaluate(async () => {
+    await document.fonts.load('16px "Fira Code"')
+    await document.fonts.ready
+  })
+  const fira = await page.evaluate(() => ({
+    bodyFont: getComputedStyle(document.body).fontFamily,
+    loaded: document.fonts.check('16px "Fira Code"'),
+  }))
+  expect(fira.bodyFont).toContain('Fira Code')
+  expect(fira.loaded).toBe(true)
 
   await context.close()
 })

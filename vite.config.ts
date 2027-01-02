@@ -34,13 +34,13 @@ function pwaPlugin(): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const publicAssets = ['manifest.webmanifest', 'terminote-logo.png', 'terminote-icon-192.png', 'terminote-icon-512.png', 'favicon.svg', 'icons.svg', 'apk-release.json']
-      const assets = [...new Set(['index.html', 'download.html', ...Object.keys(bundle).filter((file) => file.startsWith('assets/')), ...publicAssets])].sort()
+      const assets = [...new Set(['index.html', 'download/index.html', ...Object.keys(bundle).filter((file) => file.startsWith('assets/')), ...publicAssets])].sort()
       const hash = createHash('sha256')
       for (const file of assets) {
         const output = bundle[file]
         hash.update(file)
         if (output) hash.update(output.type === 'chunk' ? output.code : output.source)
-        else hash.update(readFileSync(resolve(file === 'index.html' || file === 'download.html' ? '.' : 'public', file)))
+        else hash.update(readFileSync(resolve(file === 'index.html' || file === 'download/index.html' ? '.' : 'public', file)))
       }
       const worker = createServiceWorker(base, assets, hash.digest('hex').slice(0, 12))
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: worker })
@@ -61,7 +61,7 @@ export default defineConfig({
         ? { main: resolve('index.html') }
         : {
             main: resolve('index.html'),
-            download: resolve('download.html'),
+            download: resolve('download/index.html'),
           },
     },
   },

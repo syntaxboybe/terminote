@@ -3,7 +3,7 @@ import type { ChangeEvent, CSSProperties, FormEvent, InputHTMLAttributes, ReactN
 import type { Note, NoteStatus } from './backup'
 import BrandLogo from './BrandLogo'
 import Changelog from './Changelog'
-import { FONT_PRESETS, sanitizeCustomFontName } from './fonts'
+import { ensureFontLoaded, FONT_PRESETS, sanitizeCustomFontName } from './fonts'
 import type { FontPreference } from './fonts'
 import { hasFollowingFolderSibling, isFolderOrDescendant, normalizeFolderTree } from './folders'
 import type { TableStyle } from './markdownTables'
@@ -449,6 +449,24 @@ export default function MobileWorkspace<T extends string>({
         ? 'All notes'
         : (folderFilter.split('/').pop() || folderFilter)
 
+  const mobilePaneLabel = changelogOpen
+    ? '[releases]'
+    : activeTab === 'folders'
+      ? '[folders]'
+      : activeTab === 'tags'
+        ? '[tags]'
+        : activeTab === 'trash'
+          ? '[trash]'
+          : viewMode === 'kanban'
+            ? '[board]'
+            : '[notes]'
+
+  const mobilePaneKind = changelogOpen
+    ? 'changelog'
+    : activeTab === 'folders'
+      ? 'sidebar'
+      : 'list'
+
   function renderNoteCard(note: Note) {
     const isBulkSelected = activeSelectedIds.includes(note.id)
     const excerpt = extractNoteExcerpt(note.body)
@@ -574,7 +592,11 @@ export default function MobileWorkspace<T extends string>({
         </div>
       </header>
 
-      <div className="m-content">
+      <div className={`m-pane-frame m-pane-frame-${mobilePaneKind} pane-focused`}>
+        <div className="m-pane-frame-head" aria-hidden="true">
+          <span className="m-pane-frame-label">{mobilePaneLabel}</span>
+        </div>
+        <div className="m-content">
         {changelogOpen ? (
           <div className="m-changelog-wrap">
             <div className="m-subhead">
@@ -922,6 +944,7 @@ export default function MobileWorkspace<T extends string>({
             </div>
           </section>
         )}
+        </div>
       </div>
 
       {activeDrag?.kind === 'note' && (
@@ -1027,7 +1050,7 @@ export default function MobileWorkspace<T extends string>({
                   <span>[palette]</span>
                   <small>{activeThemeLabel}</small>
                 </button>
-                <button type="button" onClick={() => { setCustomFontDraft(fontPref.kind === 'custom' ? fontPref.name : ''); setSheet('font') }}>
+                <button type="button" onClick={() => { setCustomFontDraft(fontPref.kind === 'custom' ? fontPref.name : ''); ensureFontLoaded({ kind: 'preset', id: 'iosevka' }); setSheet('font') }}>
                   <span>[font]</span>
                   <small>{activeFontLabel}</small>
                 </button>

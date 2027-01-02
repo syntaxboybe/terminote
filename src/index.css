@@ -1,10 +1,12 @@
+@import './fonts.css';
+
 :root {
   font-family: var(--app-font-family, "JetBrainsMono Nerd Font", "JetBrainsMono NF", "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace);
   color: #c8d3c0;
   background: #090d0b;
-  font-synthesis: none;
+  font-synthesis: weight;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
 body { margin: 0; min-width: 320px; }
-button, input, textarea, select { font-family: inherit; }
+button, input, textarea, select, code, pre, kbd, samp { font-family: inherit; }

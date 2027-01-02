@@ -319,7 +319,7 @@ test('mobile APK: displays in-app update confirmation modal, supports [later] ->
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        version: '0.1.0-beta.10',
+        version: '0.1.0-beta.11',
         buildId: '20270102120000',
         apkUrl: 'https://syntaxboybe.github.io/terminote/terminote-android.apk',
         sizeBytes: 245000,
@@ -330,7 +330,7 @@ test('mobile APK: displays in-app update confirmation modal, supports [later] ->
 
   await page.goto(baseURL!)
 
-  const dialog = page.getByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.10?' })
+  const dialog = page.getByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.11?' })
   await expect(dialog).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
 

@@ -7,7 +7,7 @@ import './download.css'
 import DownloadPage from './DownloadPage'
 import { syncThemeFavicon, THEME_LOGO_COLORS } from './brandLogoTheme'
 import type { ThemeId } from './brandLogoTheme'
-import { loadFontPreference, resolveFontStack } from './fonts'
+import { applyFontPreference, loadFontPreference } from './fonts'
 import { applyRadius, loadRadius } from './radius'
 
 const THEME_KEY = 'terminote.theme.v1'
@@ -20,8 +20,7 @@ function hydrateVisualPreferences() {
     document.documentElement.dataset.theme = themeId
     syncThemeFavicon(themeId)
 
-    const fontPref = loadFontPreference(localStorage)
-    document.documentElement.style.setProperty('--font-mono', resolveFontStack(fontPref))
+    applyFontPreference(loadFontPreference(localStorage))
 
     applyRadius(loadRadius(localStorage))
   } catch {

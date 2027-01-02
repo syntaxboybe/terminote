@@ -31,9 +31,9 @@ describe('nativeBridge', () => {
     expect(saveFile).toHaveBeenCalledWith('note.md', 'text/markdown;charset=utf-8', bytesToBase64(new TextEncoder().encode('# Hello')))
   })
 
-  it('falls back to browser Blob download and relative download.html URL on web', () => {
+  it('falls back to browser Blob download and clean extensionless download URL on web', () => {
     expect(isAndroidApp()).toBe(false)
-    expect(getApkDownloadPageUrl('/terminote/')).toBe('/terminote/download.html')
+    expect(getApkDownloadPageUrl('/terminote/')).toBe('/terminote/download/')
 
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock')
     const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})

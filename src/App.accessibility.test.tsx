@@ -61,7 +61,7 @@ describe('modal accessibility', () => {
     localStorage.setItem('terminote.notes.v1', JSON.stringify([savedNote]))
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Open changelog' }))
-    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.9' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.10' })).toBeTruthy()
     expect(screen.getByText('December 25 beta of Terminote: single-note & folder slide presentations, TUI pane frames, dynamic corner radius (default squared), fenced code blocks, real-time PWA updates, empty-by-default folders, viewport-safe tooltips, and MIT open-source release.')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Back to notes' }))
     expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
@@ -355,7 +355,7 @@ describe('modal accessibility', () => {
 
     // Shift+R opens release notes changelog and toggles back to notes
     fireEvent.keyDown(document, { key: 'R', shiftKey: true })
-    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.9' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Terminote v0.1.0-beta.10' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Back to notes' }).querySelector('.mnemonic-key')?.textContent).toBe('r')
     fireEvent.keyDown(document, { key: 'R', shiftKey: true })
     expect(screen.getByRole('textbox', { name: 'Note title' })).toBeTruthy()
@@ -472,7 +472,7 @@ describe('modal accessibility', () => {
     await user.keyboard('{Enter}')
     expect(document.querySelector('.font-menu')).toBeNull()
     expect(document.documentElement.style.getPropertyValue('--app-font-family')).toBe(
-      '"Hack1 jk", "JetBrainsMono Nerd Font", "JetBrainsMono NF", monospace',
+      '"Hack1 jk", "JetBrainsMono Nerd Font", "JetBrainsMono NF", "JetBrains Mono", monospace',
     )
     expect(localStorage.getItem('terminote.font.v1')).toBe(JSON.stringify({ kind: 'custom', name: 'Hack1 jk' }))
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Choose font' }))
@@ -491,7 +491,7 @@ describe('modal accessibility', () => {
     document.documentElement.style.removeProperty('--app-font-family')
     render(<App />)
     expect(document.documentElement.style.getPropertyValue('--app-font-family')).toBe(
-      '"Hack1 jk", "JetBrainsMono Nerd Font", "JetBrainsMono NF", monospace',
+      '"Hack1 jk", "JetBrainsMono Nerd Font", "JetBrainsMono NF", "JetBrains Mono", monospace',
     )
   })
 

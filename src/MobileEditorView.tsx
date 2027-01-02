@@ -298,7 +298,11 @@ export default function MobileEditorView({
         </div>
       </header>
 
-      <div className="m-editor-scroll">
+      <div className="m-pane-frame m-pane-frame-editor pane-focused">
+        <div className="m-pane-frame-head" aria-hidden="true">
+          <span className="m-pane-frame-label">{mode === 'preview' ? '[preview]' : '[editor]'}</span>
+        </div>
+        <div className="m-editor-scroll">
         <div className="m-editor-head">
           {mode === 'edit' ? (
             <>
@@ -581,6 +585,7 @@ export default function MobileEditorView({
             <span className={`save-status ${saveState === 'saving' ? 'saving' : ''}`}>{saveLabel}</span>
           )}
         </footer>
+        </div>
       </div>
 
       {mode === 'edit' && (

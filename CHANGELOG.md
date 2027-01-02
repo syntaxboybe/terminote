@@ -2,6 +2,22 @@
 
 Notable changes to Terminote are documented here. Versions follow Semantic Versioning prerelease conventions.
 
+## [0.1.0-beta.10] - 2027-01-02
+
+January 2, 2027 public beta release adding GitHub Releases APK download tracking & stats, fully working dynamic & offline bundled fonts across web and mobile APK, focused TUI pane border & notched pane labels on mobile, clean extensionless `/download/` URL, scrollable keyboard shortcuts modal, and a cleaner folders sidebar.
+
+### Added
+- **Mobile APK Download Tracking & Stats (`src/apkRelease.ts`, `src/DownloadPage.tsx`, `scripts/apk-stats.mjs`):** aggregates all-time and per-version Android APK download counts from GitHub Releases in one API call with `localStorage` offline/rate-limit fallback, displays live download badge + `[by version]` breakdown on `/download/`, counts GitHub Pages `[download apk]` clicks via a session-deduped `no-cors` `keepalive` beacon (without double-counting `[github mirror]`), prefers trusted GitHub Release `mirrorUrl` for native Android in-app updates, adds a live Shields.io download badge in `README.md`, and ships `node scripts/apk-stats.mjs` (`--json` supported) for terminal stats checks.
+- **Bundled Offline & Dynamic Webfonts (`src/fonts.css`, `src/fonts.ts`):** bundled 5 compact open-source Latin `.woff2` monospace presets (~111 KB total: JetBrains Mono, IBM Plex Mono, Fira Code, Cascadia Code, Hack) with `@font-face` so switching fonts applies instantly and 100% offline on web, PWA, and Android APK, plus dynamic on-demand loading for `Iosevka` (jsDelivr) and custom Google Fonts, unified `--app-font-family` / `--font-mono` syncing across app, Sketchpad, and `/download/`, and full `code, pre, kbd, samp` inheritance.
+- **Mobile Focused TUI Pane Frame & Labels (`src/MobileWorkspace.tsx`, `src/MobileEditorView.tsx`, `src/mobile.css`):** wrapped mobile screens and fullscreen editor in the signature desktop-style `1px solid var(--green-dim)` focused border frame with a notched top-left pane label (`[notes]`, `[board]`, `[folders]`, `[tags]`, `[trash]`, `[releases]`, `[editor]`, `[preview]`) adapting live across all 7 themes and custom corner radius.
+
+### Changed
+- **Clean Extensionless `/download/` URL (`download/index.html`, `public/download.html`):** moved the Android APK download page from `/download.html` to `/download/` across the app, QR codes, PWA offline fallback, and README, while keeping an automatic redirect at `/download.html` so existing bookmarks, QR codes, and older APKs never 404.
+- **Cleaner Desktop `[folders]` Sidebar:** removed the redundant `FOLDERS` section heading text while keeping `[unhide]` and `[dir]` right-aligned.
+
+### Fixed
+- **Keyboard Shortcuts Modal Viewport Overflow (`src/App.css`, `src/App.tsx`):** capped `.keybind-modal` to `calc(100dvh - 40px)` with pinned header & `[close]` footer and a keyboard-focusable scrollable `.keybind-list` so shortcuts and `[close]` are never cropped on shorter screens.
+
 ## [0.1.0-beta.9] - 2027-01-02
 
 January 2, 2027 public beta release introducing unified cross-device Import & Export with full folder support, full mobile touch drag & drop across notes, Kanban board, and folders, case-insensitive folder & note title duplication guards, global case- & accent-insensitive Search & Edit/Preview Find across web and mobile, Catppuccin Mocha as the default palette, and Android APK installer/update reliability fixes.

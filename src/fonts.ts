@@ -63,8 +63,55 @@ export const DEFAULT_FONT_PREFERENCE: FontPreference = {
 }
 
 const DEFAULT_STACK = FONT_PRESETS[0].stack
-const CUSTOM_FALLBACK_STACK = '"JetBrainsMono Nerd Font", "JetBrainsMono NF", monospace'
+const CUSTOM_FALLBACK_STACK = '"JetBrainsMono Nerd Font", "JetBrainsMono NF", "JetBrains Mono", monospace'
 const MAX_CUSTOM_FONT_LENGTH = 80
+const IOSEVKA_STYLESHEET_URL = 'https://cdn.jsdelivr.net/npm/@fontsource/iosevka@5/400.css'
+
+export function getExternalFontStylesheetUrl(pref: FontPreference): string | null {
+  if (pref.kind === 'preset') {
+    return pref.id === 'iosevka' ? IOSEVKA_STYLESHEET_URL : null
+  }
+  const safeName = sanitizeCustomFontName(pref.name)
+  if (!safeName) return null
+  const familyParam = encodeURIComponent(safeName).replace(/%20/g, '+')
+  return `https://fonts.googleapis.com/css2?family=${familyParam}:wght@400;700&display=swap`
+}
+
+function getFontLinkKey(pref: FontPreference): string | null {
+  if (pref.kind === 'preset') return `preset:${pref.id}`
+  const safeName = sanitizeCustomFontName(pref.name)
+  return safeName ? `custom:${safeName.toLowerCase()}` : null
+}
+
+export function ensureFontLoaded(
+  pref: FontPreference,
+  doc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
+): void {
+  if (!doc || !doc.head) return
+  const href = getExternalFontStylesheetUrl(pref)
+  const key = getFontLinkKey(pref)
+  if (!href || !key) return
+  const existing = doc.head.querySelector(`link[data-terminote-font="${key.replace(/"/g, '')}"]`)
+  if (existing) return
+  const link = doc.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = href
+  link.dataset.terminoteFont = key
+  doc.head.appendChild(link)
+}
+
+export function applyFontPreference(
+  pref: FontPreference,
+  doc: Document | undefined = typeof document !== 'undefined' ? document : undefined,
+): string {
+  const stack = resolveFontStack(pref)
+  if (doc?.documentElement) {
+    doc.documentElement.style.setProperty('--app-font-family', stack)
+    doc.documentElement.style.setProperty('--font-mono', stack)
+  }
+  ensureFontLoaded(pref, doc)
+  return stack
+}
 
 export function sanitizeCustomFontName(raw: string): string {
   const withoutControls = Array.from(raw)

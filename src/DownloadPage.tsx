@@ -249,7 +249,10 @@ export default function DownloadPage({
   const resolvedDirectApkUrl = useMemo(() => {
     if (release.apkUrl && /^https?:\/\//i.test(release.apkUrl)) return release.apkUrl
     if (typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.href)) {
-      return new URL(release.apkUrl || './terminote-android.apk', window.location.href).toString()
+      const base = import.meta.env.BASE_URL || '/'
+      const baseOriginUrl = new URL(base.endsWith('/') ? base : `${base}/`, window.location.origin)
+      const relativeTarget = (release.apkUrl || 'terminote-android.apk').replace(/^\.\//, '')
+      return new URL(relativeTarget, baseOriginUrl).toString()
     }
     return PAGES_APK_URL
   }, [release.apkUrl])

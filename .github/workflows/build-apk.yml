@@ -74,7 +74,7 @@ jobs:
           NOTES=$(cat <<EOF
           Terminote **v${VERSION}** — Offline-first Android APK + Web Release
 
-          - Direct APK download page + QR code: https://syntaxboybe.github.io/terminote/download.html
+          - Direct APK download page + QR code: https://syntaxboybe.github.io/terminote/download/
           - Android 7.0+ (API 24+), 100% offline local-first Markdown workspace
           - \`terminote-android.apk\` SHA-256: \`${SHA}\`
           EOF

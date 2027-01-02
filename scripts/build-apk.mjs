@@ -65,6 +65,7 @@ function main() {
   // Strip web-only PWA/download/static PNG assets not needed inside offline Android WebView
   for (const webOnly of [
     'sw.js',
+    'download',
     'download.html',
     'manifest.webmanifest',
     'apk-release.json',
@@ -72,7 +73,7 @@ function main() {
     'terminote-icon-192.png',
     'terminote-icon-512.png',
   ]) {
-    rmSync(resolve(WWW_DIR, webOnly), { force: true })
+    rmSync(resolve(WWW_DIR, webOnly), { recursive: true, force: true })
   }
 
   const gradlew = resolve(ANDROID_DIR, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew')

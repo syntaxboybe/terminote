@@ -15,7 +15,7 @@ declare global {
   }
 }
 
-export const GITHUB_PAGES_DOWNLOAD_URL = 'https://syntaxboybe.github.io/terminote/download.html'
+export const GITHUB_PAGES_DOWNLOAD_URL = 'https://syntaxboybe.github.io/terminote/download/'
 export const GITHUB_APK_LATEST_URL = 'https://github.com/syntaxboybe/terminote/releases/latest/download/terminote-android.apk'
 export const GITHUB_RELEASES_URL = 'https://github.com/syntaxboybe/terminote/releases'
 
@@ -29,7 +29,7 @@ export function isAndroidApp(): boolean {
 export function getApkDownloadPageUrl(baseUrl = './'): string {
   if (isAndroidApp()) return GITHUB_PAGES_DOWNLOAD_URL
   const normalized = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`
-  return `${normalized}download.html`
+  return `${normalized}download/`
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {

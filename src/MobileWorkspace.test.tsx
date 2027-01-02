@@ -76,6 +76,9 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     expect(within(nav).getByRole('button', { name: '[tags]' })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: '[trash]' })).toBeTruthy()
 
+    // Focused TUI pane frame & notched label on Notes screen
+    expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[notes]')
+
     // PINNED and RECENT groups with 1-line excerpt
     expect(screen.getByText('PINNED')).toBeTruthy()
     expect(screen.getByText('RECENT')).toBeTruthy()
@@ -89,6 +92,7 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     fireEvent.click(screen.getByText('Mobile roadmap'))
     expect(screen.queryByRole('navigation', { name: 'Mobile navigation' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Back to Terminote' })).toBeTruthy()
+    expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[preview]')
 
     // Interactive Preview checkbox toggles task directly in note body
     const taskBox = screen.getByRole('checkbox', { name: 'Check Build note editor' })
@@ -104,7 +108,8 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Insert task checkbox' }))
     expect(bodyInput.value).toContain('- [ ] ')
 
-    // Passes axe accessibility audit inside fullscreen Editor
+    // Passes axe accessibility audit inside fullscreen Editor & updates pane label to [editor]
+    expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[editor]')
     expect((await axe.run(document.body)).violations).toEqual([])
 
     // Unpin note and return to Notes list -> PINNED group disappears
@@ -119,13 +124,16 @@ describe('MobileWorkspace shell (<= 900px)', () => {
 
     // Switch to Board view and move Daily log from Active -> Doing (in-progress)
     fireEvent.click(screen.getByRole('button', { name: 'Board view' }))
+    expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[board]')
     expect(screen.getByRole('tablist', { name: 'Board status columns' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Move Daily log to doing' }))
     fireEvent.click(screen.getByRole('button', { name: 'List view' }))
+    expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[notes]')
 
     // Switch to Tags tab and tap #mobile -> filters Notes to Mobile roadmap only
     const nav = screen.getByRole('navigation', { name: 'Mobile navigation' })
     fireEvent.click(within(nav).getByRole('button', { name: '[tags]' }))
+    expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[tags]')
     expect(screen.getByText('#mobile')).toBeTruthy()
     fireEvent.click(screen.getByText('#mobile'))
     expect(screen.getByText('Mobile roadmap')).toBeTruthy()
@@ -133,6 +141,7 @@ describe('MobileWorkspace shell (<= 900px)', () => {
 
     // Switch to Folders tab, verify tree connectors & collapse/expand, pass axe audit, and tap Personal
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Mobile navigation' })).getByRole('button', { name: '[folders]' }))
+    expect(document.querySelector('.m-pane-frame.pane-focused .m-pane-frame-label')?.textContent).toBe('[folders]')
     expect(document.querySelectorAll('.m-folder-tree-parent-stem').length).toBeGreaterThanOrEqual(1)
     expect(document.querySelectorAll('.m-folder-tree-segment').length).toBeGreaterThanOrEqual(1)
     expect(document.querySelectorAll('.m-folder-main .folder-icon').length).toBe(3)
@@ -164,7 +173,7 @@ describe('MobileWorkspace shell (<= 900px)', () => {
     const sha = 'b'.repeat(64)
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({
-        version: '0.1.0-beta.10',
+        version: '0.1.0-beta.11',
         buildId: '20270102100000',
         apkUrl: 'https://syntaxboybe.github.io/terminote/terminote-android.apk',
         sizeBytes: 245000,
@@ -174,19 +183,19 @@ describe('MobileWorkspace shell (<= 900px)', () => {
 
     render(<App />)
 
-    const updateDialog = await screen.findByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.10?' })
+    const updateDialog = await screen.findByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.11?' })
     expect(updateDialog).toBeTruthy()
     expect((await axe.run(document.body)).violations).toEqual([])
 
     // Dismiss with [later] -> modal closes, topbar [update] badge remains visible
     fireEvent.click(within(updateDialog).getByRole('button', { name: '[later]' }))
-    expect(screen.queryByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.10?' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.11?' })).toBeNull()
     const topUpdateBtn = screen.getByRole('button', { name: 'Update available' })
     expect(topUpdateBtn).toBeTruthy()
 
     // Reopen via topbar [update] and confirm [update now]
     fireEvent.click(topUpdateBtn)
-    const reopened = screen.getByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.10?' })
+    const reopened = screen.getByRole('dialog', { name: 'Update Terminote to v0.1.0-beta.11?' })
     fireEvent.click(within(reopened).getByRole('button', { name: '[update now]' }))
 
     await waitFor(() => {

@@ -23,10 +23,12 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(BASE_PATH)) return;
   if (request.mode === 'navigate') {
+    const isDownloadRoute = url.pathname === BASE_PATH + 'download' || url.pathname.startsWith(BASE_PATH + 'download/');
+    const fallbackPath = BASE_PATH + (isDownloadRoute ? 'download/index.html' : 'index.html');
     event.respondWith(
       fetch(request.url, { cache: 'no-cache' })
-        .then((response) => (response && response.ok ? response : caches.match(BASE_PATH + 'index.html').then((cached) => cached || response)))
-        .catch(() => caches.match(BASE_PATH + 'index.html')),
+        .then((response) => (response && response.ok ? response : caches.match(fallbackPath).then((cached) => cached || response)))
+        .catch(() => caches.match(fallbackPath)),
     );
     return;
   }
